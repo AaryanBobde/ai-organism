@@ -180,8 +180,9 @@ def test_sync_heals_a_gutted_worktree(workspace: Paths,
     import subprocess
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True,
                    capture_output=True)
-    subprocess.run(["git", "commit", "-m", "files"], cwd=repo, check=True,
-                   capture_output=True)
+    subprocess.run(["git", "-c", "user.name=Founder", "-c",
+                    "user.email=f@x.test", "commit", "-m", "files"],
+                   cwd=repo, check=True, capture_output=True)
     for i in range(12):
         (repo / f"mod_{i}.py").unlink()
     (repo / "README.md").unlink()
