@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Chat · {{ partner.name }}{% endblock %}
+{% block nav_chat %}class="active"{% endblock %}
+{% block extra_head %}
+<style>
+  .chat-row { display: flex; margin-bottom: 0.6rem; }
+  .chat-row.from-founder { justify-content: flex-end; }
+  .chat-bubble {
+    max-width: 76%;
+    padding: 0.65rem 0.9rem;
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: var(--bg3);
+    font-size: 0.86rem; line-height: 1.55;
+  }
+  .from-founder .chat-bubble {
+    background: color-mix(in srgb, var(--gold) 9%, var(--bg2));
+    border-color: color-mix(in srgb, var(--gold) 28%, transparent);
+    border-bottom-right-radius: 4px;
+  }
+  .from-agent .chat-bubble { border-bottom-left-radius: 4px; }
+  .chat-meta {
+    display: flex; align-items: center; gap: 0.45rem;
+    font-size: 0.68rem; color: var(--faint); margin-bottom: 0.25rem;
+  }
+  .chat-meta .founder-tag { font-size: 0.7rem; }
+  .chat-ts { margin-left: auto; font-family: var(--font-mono); font-size: 0.62rem; }
+  .chat-subject { font-weight: 600; color: var(--ink); margin-bottom: 0.2rem; }
+  .chat-body { color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+  #chat-scroll { max-height: 56vh; overflow-y: auto; padding-right: 0.35rem; }
+  .starter-label {
+    font-family: var(--font-mono); font-size: 0.64rem; font-weight: 600;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint);
+    margin-bottom: 0.5rem;
+  }
+  .starter-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem; }
+  .starter-chip {
+    font-family: var(--font-ui); font-size: 0.82rem; font-weight: 500;
+    color: var(--sub); background: var(--bg3);
+    border: 1px solid var(--line2); border-radius: 999px;
+    padding: 0.42rem 0.85rem; cursor: pointer;
+    transition: color 0.25s, border-color 0.25s, transform 0.25s;
+  }
+  .starter-chip:hover {
+    color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+    transform: translateY(-1px);
+  }
+</style>
+{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Direct · conversation</div>
+  <h1>Chat with {{ partner.name }}</h1>
+  <p><span class="pill pill-role">{{ partner.role }}</span>
+     Talk to your company — {{ partner.name }} replies on their next turn, and will ask
+     when a request needs clarifying.</p>
+</div>
+
+{% if not worker_running and not paused %}
+<div class="callout warn animate-in stagger-1">
+  <div class="callout-icon">☾</div>
+  <div class="callout-body">
+    <div class="callout-title">The company is asleep</div>
+    <div class="callout-text">It wakes on its own the moment you send a message or directive — or start it by hand:</div>
+  </div>
+  <div class="callout-action">
+    <form method="post" action="/control/run/start">
+      <button type="submit" class="btn btn-primary">▶ Start the company</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<form method="get" action="/chat" class="controls-row animate-in stagger-1" style="margin-bottom: 0.9rem;">
+  <label class="muted" for="chat-with" style="font-size: 0.78rem;">Talking to</label>
+  <select id="chat-with" class="form-input" name="with" style="max-width: 300px;" onchange="this.form.submit()">
+    {% for a in active_agents %}
+    <option value="{{ a.id }}" {% if a.id == partner.id %}selected{% endif %}>{{ a.name }} — {{ a.role }}</option>
+    {% endfor %}
+  </select>
+</form>
+
+<div class="glass-panel animate-in stagger-2" style="margin-bottom: 1rem;">
+  <div id="chat-scroll"
+       hx-get="/chat.partial?with={{ partner.id }}"
+       hx-trigger="every 30s, sse-refresh from:body"
+       hx-swap="innerHTML">
+    {% include "_chat_thread.html" %}
+  </div>
+</div>
+
+{% if not thread %}
+<div class="animate-in stagger-3" style="margin-bottom: 0.9rem;">
+  <div class="starter-label">First moves — click one, edit it, send it</div>
+  <div class="starter-chips">
+    <button type="button" class="starter-chip"
+            data-draft="Draft a one-page launch plan for our mission: the three highest-leverage first steps, who on the team owns each, and what &quot;shipped&quot; looks like for every step.">🚀 Launch plan</button>
+    <button type="button" class="starter-chip"
+            data-draft="Break our mission into a first sprint of small, concrete tasks, assign them across the team, and get everyone moving. Report back with the task list.">🗂️ First sprint</button>
+    <button type="button" class="starter-chip"
+            data-draft="Write a competitive landscape brief: who else is working on our problem, what they do well, and where we can be different and better.">🔭 Know the field</button>
+    <button type="button" class="starter-chip"
+            data-draft="Propose three small products or deliverables we could realistically ship this week, pick the most promising, and start it.">📦 Ship something</button>
+  </div>
+</div>
+{% endif %}
+
+<form method="post" action="/control/chat" class="animate-in stagger-3">
+  <input type="hidden" name="to" value="{{ partner.id }}">
+  <textarea id="chat-input" class="form-textarea" name="body" rows="2" required
+            placeholder="Message {{ partner.name }}… (questions, context, course corrections — use Issue directive for formal goals)"></textarea>
+  <div style="margin-top: 0.5rem;">
+    <button type="submit" class="btn btn-primary">Send message</button>
+  </div>
+</form>
+<script>
+  document.querySelectorAll('.starter-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var box = document.getElementById('chat-input');
+      box.value = chip.dataset.draft;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  });
+</script>
+{% endblock %}

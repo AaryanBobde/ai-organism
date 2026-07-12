@@ -1,0 +1,13 @@
+role: auditor
+rank: 2
+system_prompt_template: prompts/base.j2
+description: "Anti-collusion watchdog. Reads the audit log and flags suspicious review patterns."
+authority:
+  can_review: []
+  can_propose_promotion: false
+  budget_tokens_per_day: 100000
+tools:
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+kpis: [outcomes]

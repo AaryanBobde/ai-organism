@@ -1,0 +1,884 @@
+{% extends "base.html" %}
+{% block title %}{{ company }} — Settings{% endblock %}
+{% block nav_settings %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">System · configuration</div>
+  <h1>Settings</h1>
+  <p>Everything the company needs from you lives here — no config files to edit.</p>
+</div>
+
+<nav class="settings-nav animate-in" aria-label="Settings sections">
+  <a href="#company">🏛 Company</a>
+  <a href="#provider">🧠 Provider &amp; API keys</a>
+  <a href="#habitat">🏡 GitHub Habitat</a>
+  <a href="#tiers">🪜 Model Tiers</a>
+  <a href="#budgets">💲 Budgets</a>
+  <a href="#publish">📤 Publishing</a>
+</nav>
+
+<!-- Company identity -->
+<div class="glass-panel animate-in" id="company" style="margin-bottom: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Company</h2>
+    <span class="hint">who this organism is</span>
+  </div>
+  {% if request.query_params.get('company_saved') %}
+  <div style="margin: 0.75rem 0;"><span class="pill pill-ok">✓ Saved</span></div>
+  {% endif %}
+  <form method="post" action="/control/company" style="margin-top: 1rem;">
+    <div class="settings-grid">
+      <label class="field">
+        <span class="field-label">Company name</span>
+        <input class="form-input" type="text" name="name" maxlength="60" required
+               value="{{ company_name }}">
+      </label>
+      <label class="field" style="grid-column: span 2;">
+        <span class="field-label">Mission</span>
+        <input class="form-input" type="text" name="mission" maxlength="400"
+               value="{{ company_mission }}"
+               placeholder="What should this company exist to do?">
+        <span class="field-hint">Every agent reads this — it steers what the org chooses to work on.</span>
+      </label>
+    </div>
+    <div class="controls-row" style="margin-top: 1rem;">
+      <button type="submit" class="btn btn-primary">Save company</button>
+    </div>
+  </form>
+</div>
+
+{% if request.query_params.get('saved') %}
+<div class="glass-panel animate-in" style="margin-bottom: 1rem; border-color: color-mix(in srgb, var(--life) 35%, transparent);">
+  <span class="pill pill-ok">✓ Saved</span>
+  <span class="muted">Provider settings updated. A running scheduler picks this up automatically.</span>
+</div>
+{% endif %}
+
+<!-- Current backend status -->
+<div class="glass-panel animate-in stagger-1" style="margin-bottom: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Active Provider</h2>
+    <span class="hint">what the gateway will use right now</span>
+  </div>
+  {% if not resolved.provider.id %}
+  <div class="callout warn" style="margin: 0.75rem 0 0;">
+    <div class="callout-icon">🧠</div>
+    <div class="callout-body">
+      <div class="callout-title">No AI provider connected yet</div>
+      <div class="callout-text">Your agents can't think until a provider is
+        connected. Pick one below and paste its API key — or let the
+        <a href="/welcome">setup guide</a> walk you through it (Google AI Studio
+        offers a free key).</div>
+    </div>
+  </div>
+  {% endif %}
+  <div class="stats-grid" style="margin: 0.75rem 0 0;">
+    <div class="stat-card">
+      <div class="stat-value" style="font-size: 1.05rem;">{{ resolved.provider.label }}</div>
+      <div class="stat-label">Provider</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value mono" style="font-size: 0.95rem;">{{ resolved.model or "—" }}</div>
+      <div class="stat-label">Model</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" style="font-size: 1.05rem;">
+        {% if resolved.provider.requires_key %}
+          {% if resolved.api_key %}<span class="pill pill-ok">key set</span>
+          {% else %}<span class="pill pill-danger">no key</span>{% endif %}
+        {% else %}<span class="pill pill-rank">no key needed</span>{% endif %}
+      </div>
+      <div class="stat-label">Credentials</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" style="font-size: 0.95rem;">
+        {% if resolved.source == 'settings' %}Saved here
+        {% elif resolved.source == 'env' %}Environment
+        {% else %}Default{% endif %}
+      </div>
+      <div class="stat-label">Configured via</div>
+    </div>
+  </div>
+  <div class="controls-row" style="margin-top: 1rem; align-items: center;">
+    <button type="button" class="btn btn-primary" id="test-btn"
+            hx-post="/control/llm/test" hx-target="#test-result" hx-swap="innerHTML"
+            hx-indicator="#test-spin">⚡ Test connection</button>
+    <span id="test-spin" class="htmx-indicator muted">testing…</span>
+    <span id="test-result" class="muted"></span>
+  </div>
+</div>
+
+<!-- Provider configuration form -->
+<div class="glass-panel animate-in stagger-2" id="provider">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Configure Provider</h2>
+    {% if keyring_available %}
+    <span class="hint">🔒 keys are stored in your OS keyring</span>
+    {% else %}
+    <span class="hint">keys are stored in your local data/ database (gitignored) — <code>pip install "ai-organism[secure]"</code> to use the OS keyring</span>
+    {% endif %}
+  </div>
+  {% if key_location %}
+  <div style="margin-bottom: 0.5rem;">
+    <span class="pill {{ 'pill-ok' if key_location == 'keyring' else 'pill-warn' }}">
+      key stored in {{ 'OS keyring' if key_location == 'keyring' else 'local DB' }}
+    </span>
+  </div>
+  {% endif %}
+  <form method="post" action="/control/llm" style="margin-top: 1rem;">
+    <div class="settings-grid">
+      <label class="field">
+        <span class="field-label">Provider</span>
+        <select class="form-input" name="provider" id="provider-select">
+          {% for p in providers %}
+          <option value="{{ p.id }}" {% if p.id == current_provider %}selected{% endif %}>{{ p.label }}</option>
+          {% endfor %}
+        </select>
+        <span class="field-hint" id="provider-notes"></span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Model
+          <button type="button" id="refresh-models" class="link-btn">↻ refresh list</button>
+        </span>
+        <input class="form-input" type="text" name="model" id="model-input"
+               value="{{ current_model }}" list="model-suggestions" autocomplete="off">
+        <datalist id="model-suggestions"></datalist>
+        <span class="field-hint" id="model-hint"></span>
+      </label>
+
+      <label class="field" id="key-field">
+        <span class="field-label">API Key</span>
+        <input class="form-input" type="password" name="api_key" id="api-key-input"
+               autocomplete="off"
+               placeholder="{% if masked_key %}saved: {{ masked_key }} (leave blank to keep){% elif key_from_env %}using environment variable (leave blank to keep){% else %}paste your API key{% endif %}">
+        <span class="field-hint" id="key-hint"></span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Base URL <span class="muted" style="text-transform: none; letter-spacing: 0;">(optional override)</span></span>
+        <input class="form-input" type="text" name="base_url" id="base-url-input"
+               value="{{ current_base_url }}" autocomplete="off" spellcheck="false">
+        <span class="field-hint" id="base-url-hint"></span>
+      </label>
+    </div>
+
+    <div class="controls-row" style="margin-top: 1.25rem;">
+      <button type="submit" class="btn btn-primary">Save settings</button>
+      <a class="btn" id="get-key-link" target="_blank" rel="noopener" style="display:none;">🔑 Get an API key</a>
+    </div>
+  </form>
+</div>
+
+<!-- GitHub habitat: the real repository the company works in -->
+<div class="glass-panel animate-in stagger-3" id="habitat" style="margin-top: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">GitHub Habitat</h2>
+    <span class="hint">a real repository for real work — optional</span>
+  </div>
+
+  {% if request.query_params.get('habitat_saved') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-ok">✓ Habitat saved</span>
+    <span class="muted">Applied when the worker (re)starts.</span>
+  </div>
+  {% endif %}
+  {% if request.query_params.get('habitat_err') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-danger">✗ Not saved</span>
+    <span class="muted">{{ request.query_params.get('habitat_err') }}</span>
+  </div>
+  {% endif %}
+
+  <p class="muted" style="font-size: 0.82rem; margin: 0.75rem 0 1rem; max-width: 62ch;">
+    Connect a repository and your agents clone it, work on
+    <code>{{ habitat.branch_prefix }}</code> branches, commit under their own
+    names, and open pull requests — every push and PR waits for your approval,
+    and red PRs self-repair within a budget. Use a
+    <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">fine-grained
+    token</a> scoped to just this repo, with <b>Contents</b> and
+    <b>Pull requests</b> read &amp; write.
+  </p>
+
+  <form method="post" action="/control/habitat" style="margin-top: 1rem;">
+    <div class="settings-grid">
+      <label class="field">
+        <span class="field-label">Habitat</span>
+        <select class="form-input" name="enabled">
+          <option value="0" {% if not habitat.enabled %}selected{% endif %}>off — agents work in their sandboxes only</option>
+          <option value="1" {% if habitat.enabled %}selected{% endif %}>on — agents work in the repository</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Repository URL</span>
+        <input class="form-input" type="text" name="remote" autocomplete="off" spellcheck="false"
+               value="{{ habitat.remote }}" placeholder="https://github.com/you/your-repo.git">
+      </label>
+      <label class="field">
+        <span class="field-label">GitHub repo (owner/repo)</span>
+        <input class="form-input" type="text" name="github_repo" autocomplete="off" spellcheck="false"
+               value="{{ habitat.github_repo }}" placeholder="you/your-repo">
+        <span class="field-hint">needed for PRs &amp; issues; leave blank for git-only mode</span>
+      </label>
+      <label class="field">
+        <span class="field-label">GitHub token</span>
+        <input class="form-input" type="password" name="token" autocomplete="off"
+               placeholder="{% if gh_token_status == 'saved' %}saved ✓ (leave blank to keep){% elif gh_token_status == 'env' %}using env {{ gh_token_env }} (leave blank to keep){% else %}paste a fine-grained token{% endif %}">
+        <span class="field-hint">stored only in this company's own database{% if keyring_available %} / OS keyring{% endif %}</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Default branch</span>
+        <input class="form-input" type="text" name="default_branch" autocomplete="off" spellcheck="false"
+               value="{{ habitat.default_branch }}">
+      </label>
+      <label class="field">
+        <span class="field-label">Work-branch prefix</span>
+        <input class="form-input" type="text" name="branch_prefix" autocomplete="off" spellcheck="false"
+               value="{{ habitat.branch_prefix }}">
+        <span class="field-hint">agents may only push branches under this prefix</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Pushing</span>
+        <select class="form-input" name="allow_push">
+          <option value="1" {% if habitat.allow_push %}selected{% endif %}>allowed — you approve each push &amp; PR</option>
+          <option value="0" {% if not habitat.allow_push %}selected{% endif %}>disabled — read &amp; commit locally only</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Auto-merge green PRs</span>
+        <select class="form-input" name="allow_merge">
+          <option value="0" {% if not habitat.allow_merge %}selected{% endif %}>off — you merge PRs yourself</option>
+          <option value="1" {% if habitat.allow_merge %}selected{% endif %}>on — CI is the reviewer; green PRs land</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Max repair attempts per red PR</span>
+        <input class="form-input" type="number" name="max_fix_attempts" min="0" max="10"
+               value="{{ habitat.max_fix_attempts }}">
+        <span class="field-hint">then the PR waits for you — no token burn</span>
+      </label>
+    </div>
+    <div class="controls-row" style="margin-top: 1.25rem; align-items: center;">
+      <button type="submit" class="btn btn-primary">Save habitat</button>
+      <button type="button" class="btn" id="habitat-test-btn"
+              hx-post="/control/habitat/test" hx-target="#habitat-test-result" hx-swap="innerHTML"
+              hx-indicator="#habitat-test-spin">⚡ Test connection</button>
+      <span id="habitat-test-spin" class="htmx-indicator muted">testing…</span>
+      <span id="habitat-test-result" class="muted"></span>
+    </div>
+  </form>
+</div>
+
+<!-- Model tiers: a brain for every rank -->
+<div class="glass-panel animate-in stagger-3" id="tiers" style="margin-top: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Model Tiers</h2>
+    <span class="hint">a brain for every rank — optional</span>
+  </div>
+
+  {% if request.query_params.get('tiers_saved') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-ok">✓ Tiers saved</span>
+    <span class="muted">Applied when the worker (re)starts.</span>
+  </div>
+  {% endif %}
+  {% if request.query_params.get('tiers_err') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-danger">✗ Not saved</span>
+    <span class="muted">{{ request.query_params.get('tiers_err') }}</span>
+  </div>
+  {% endif %}
+
+  <p class="muted" style="font-size: 0.82rem; margin: 0.75rem 0 1rem; max-width: 62ch;">
+    With no tiers, every agent thinks on the provider above. Add tiers to give each
+    rank band its own model — rank 1 is the CEO, rank 10 the newest intern. An agent
+    uses the first tier whose <em>up-to rank</em> covers it, so a promotion literally
+    upgrades its brain. The energy multiplier is what a token from that brain costs
+    the economy.
+  </p>
+
+  <!-- Live rank ladder: which rank thinks on which tier -->
+  <div class="tier-ladder-wrap">
+    <div class="tier-ladder" id="tier-ladder" aria-hidden="true"></div>
+    <div class="tier-legend" id="tier-legend"></div>
+  </div>
+
+  <form method="post" action="/control/tiers" id="tiers-form">
+    <div id="tier-rows"></div>
+    <div class="controls-row" style="margin-top: 1rem;">
+      <button type="button" class="btn" id="add-tier">＋ Add tier</button>
+      <button type="button" class="btn" id="tier-example"
+              title="Fill a three-tier example: a frontier brain for the C-suite, a mid model for managers, a cheap local one for everyone else.">
+        ✨ Load example</button>
+      <button type="submit" class="btn btn-primary">Save tiers</button>
+    </div>
+  </form>
+
+  <template id="tier-row-template">
+    <div class="tier-row">
+      <label class="field tr-name">
+        <span class="field-label">Tier name</span>
+        <input class="form-input" name="tier_name" placeholder="frontier" autocomplete="off">
+      </label>
+      <label class="field tr-provider">
+        <span class="field-label">Provider</span>
+        <select class="form-input" name="tier_provider"></select>
+      </label>
+      <label class="field tr-model">
+        <span class="field-label">Model</span>
+        <input class="form-input" name="tier_model" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field tr-rank">
+        <span class="field-label">Up to rank</span>
+        <input class="form-input" type="number" name="tier_max_rank" min="1" max="10" value="10">
+      </label>
+      <label class="field tr-cost">
+        <span class="field-label">Energy ×</span>
+        <input class="form-input" type="number" name="tier_cost" min="0" step="0.1" value="1">
+      </label>
+      <label class="field tr-key">
+        <span class="field-label">API key</span>
+        <input class="form-input" type="password" name="tier_key" autocomplete="off">
+      </label>
+      <label class="field tr-burl" hidden>
+        <span class="field-label">Base URL</span>
+        <input class="form-input" name="tier_base_url" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" class="tier-remove" title="Remove this tier">✕</button>
+    </div>
+  </template>
+</div>
+
+<!-- Budgets & economy: the environment's energy supply -->
+<div class="glass-panel animate-in stagger-4" id="budgets" style="margin-top: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Budgets &amp; Economy</h2>
+    <span class="hint">how much energy the environment holds — optional</span>
+  </div>
+
+  {% if request.query_params.get('budgets_saved') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-ok">✓ Budgets saved</span>
+    <span class="muted">Applied when the worker (re)starts.</span>
+  </div>
+  {% endif %}
+  {% if request.query_params.get('budgets_err') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-danger">✗ Not saved</span>
+    <span class="muted">{{ request.query_params.get('budgets_err') }}</span>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/control/budgets" style="margin-top: 1rem;">
+    <div class="settings-grid">
+      <label class="field">
+        <span class="field-label">Daily token budget</span>
+        <input class="form-input" type="number" name="tokens_per_day" min="0" step="1000"
+               value="{{ budget_tokens or '' }}" placeholder="0 — unlimited">
+        <span class="field-hint">the ecosystem's energy supply: carrying capacity, crowding and
+          density-dependent mortality all key off this — 0 removes the ceiling</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Price per 1k tokens (USD)</span>
+        <input class="form-input" type="number" name="price_per_1k" min="0" step="0.0001"
+               value="{{ budget_price or '' }}" placeholder="0 — token counts only">
+        <span class="field-hint">what a thousand tokens cost you — set it and the Economy page
+          prices the metabolism in real money, including $ per finished task</span>
+      </label>
+    </div>
+    <div class="controls-row" style="margin-top: 1.25rem;">
+      <button type="submit" class="btn btn-primary">Save budgets</button>
+      <a class="btn" href="/economy">📊 See the Economy page</a>
+    </div>
+  </form>
+</div>
+
+<!-- Publish targets: where finished work may ship -->
+<div class="glass-panel animate-in stagger-4" id="publish" style="margin-top: 1.25rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Publishing</h2>
+    <span class="hint">where finished deliverables can ship — optional</span>
+  </div>
+
+  {% if request.query_params.get('publish_saved') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-ok">✓ Publish targets saved</span>
+    <span class="muted">Agents can ship to these via <code>task.publish</code>.</span>
+  </div>
+  {% endif %}
+  {% if request.query_params.get('publish_err') %}
+  <div style="margin: 0.75rem 0;">
+    <span class="pill pill-danger">✗ Not saved</span>
+    <span class="muted">{{ request.query_params.get('publish_err') }}</span>
+  </div>
+  {% endif %}
+
+  <p class="muted" style="font-size: 0.82rem; margin: 0.75rem 0 1rem; max-width: 62ch;">
+    A publish target is a place agents may ship a task's finished deliverables:
+    a <b>folder</b> (docs site, shared drive) or a <b>webhook</b> (Slack, Discord,
+    your API — the URL carries its own secret). Webhooks stay blocked until you
+    mark them trusted — that's your standing consent to post there.
+  </p>
+
+  <form method="post" action="/control/publish" id="publish-form">
+    <div id="pub-rows"></div>
+    <div class="controls-row" style="margin-top: 1rem;">
+      <button type="button" class="btn" id="add-pub">＋ Add target</button>
+      <button type="submit" class="btn btn-primary">Save targets</button>
+    </div>
+  </form>
+
+  <template id="pub-row-template">
+    <div class="pub-row">
+      <label class="field pr-name">
+        <span class="field-label">Name</span>
+        <input class="form-input" name="pub_name" placeholder="docs-site" autocomplete="off">
+      </label>
+      <label class="field pr-kind">
+        <span class="field-label">Kind</span>
+        <select class="form-input" name="pub_kind">
+          <option value="folder">📁 folder</option>
+          <option value="webhook">📡 webhook</option>
+        </select>
+      </label>
+      <label class="field pr-dest">
+        <span class="field-label">Destination</span>
+        <input class="form-input" name="pub_dest" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field pr-trust">
+        <span class="field-label">Trust</span>
+        <select class="form-input" name="pub_trusted">
+          <option value="0">untrusted — blocked</option>
+          <option value="1">trusted — agents may post</option>
+        </select>
+      </label>
+      <button type="button" class="pub-remove tier-remove" title="Remove this target">✕</button>
+    </div>
+  </template>
+</div>
+
+<div class="empty-state" style="margin-top: 1.5rem; font-size: 0.78rem;">
+  Supported: Anthropic · OpenAI · Google Gemini · DeepSeek · Kimi (Moonshot) · GLM (Zhipu) · Qwen (DashScope) · any local OpenAI-compatible server · Ollama.
+</div>
+
+<style>
+  /* Section jump-bar + anchor landing offset */
+  .settings-nav {
+    display: flex; flex-wrap: wrap; gap: 0.45rem;
+    margin: -0.35rem 0 1.4rem;
+  }
+  .settings-nav a {
+    font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.04em;
+    color: var(--sub); text-decoration: none;
+    padding: 0.38rem 0.8rem; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--faint) 45%, transparent);
+    background: color-mix(in srgb, var(--faint) 8%, transparent);
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .settings-nav a:hover {
+    color: var(--gold);
+    border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+    background: color-mix(in srgb, var(--gold) 10%, transparent);
+  }
+  #company, #provider, #habitat, #tiers, #budgets, #publish { scroll-margin-top: 84px; }
+  html { scroll-behavior: smooth; }
+
+  /* ---- Publish targets ---- */
+  .pub-row {
+    display: grid; gap: 0.75rem 1rem; align-items: end;
+    grid-template-columns: 1fr 0.8fr 2fr 1.1fr auto;
+    padding: 0.85rem 0.9rem; margin-bottom: 0.65rem; border-radius: 10px;
+    background: color-mix(in srgb, var(--faint) 7%, transparent);
+    border-left: 3px solid color-mix(in srgb, var(--water, #7cb8d0) 45%, transparent);
+  }
+  .pub-row .field-hint { display: none; }
+  @media (max-width: 900px) {
+    .pub-row { grid-template-columns: 1fr 1fr; }
+  }
+
+  .settings-grid {
+    display: grid; gap: 1.1rem 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+  .field { display: flex; flex-direction: column; gap: 0.4rem; }
+  .field-label {
+    font-family: var(--font-mono);
+    font-size: 0.64rem; font-weight: 600; color: var(--sub);
+    text-transform: uppercase; letter-spacing: 0.12em;
+  }
+  .field-hint { font-size: 0.72rem; color: var(--faint); min-height: 1em; }
+  .htmx-indicator { opacity: 0; transition: opacity 0.2s; }
+  .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
+  .link-btn {
+    background: none; border: none; color: var(--gold); cursor: pointer;
+    font-size: 0.66rem; font-weight: 600; padding: 0; margin-left: 0.5rem;
+    font-family: var(--font-mono); letter-spacing: 0.02em; text-transform: none;
+  }
+  .link-btn:hover { color: #f0cd85; text-decoration: underline; }
+  .link-btn:disabled { color: var(--faint); cursor: default; text-decoration: none; }
+
+  /* ---- Model tiers ---- */
+  .tier-ladder-wrap { margin: 0 0 1.25rem; }
+  .tier-ladder {
+    display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px;
+  }
+  .tier-ladder .rung {
+    position: relative; text-align: center; padding: 0.55rem 0 0.4rem;
+    border-radius: 6px; font-family: var(--font-mono); font-size: 0.72rem;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--faint) 14%, transparent);
+    border: 1px dashed color-mix(in srgb, var(--faint) 45%, transparent);
+    transition: background 0.25s, border-color 0.25s;
+  }
+  .tier-ladder .rung.covered {
+    border-style: solid;
+    background: color-mix(in srgb, var(--tier-c) 22%, transparent);
+    border-color: color-mix(in srgb, var(--tier-c) 55%, transparent);
+  }
+  .tier-ladder .rung .rn { font-weight: 600; }
+  .tier-ladder .rung .rl {
+    display: block; font-size: 0.56rem; color: var(--faint);
+    letter-spacing: 0.08em; text-transform: uppercase; margin-top: 1px;
+  }
+  .tier-legend {
+    display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; margin-top: 0.55rem;
+    font-family: var(--font-mono); font-size: 0.68rem; color: var(--sub);
+  }
+  .tier-legend .swatch {
+    display: inline-block; width: 9px; height: 9px; border-radius: 3px;
+    margin-right: 0.35rem; vertical-align: -1px;
+    background: color-mix(in srgb, var(--tier-c) 45%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tier-c) 80%, transparent);
+  }
+  .tier-legend .default .swatch {
+    background: color-mix(in srgb, var(--faint) 20%, transparent);
+    border: 1px dashed var(--faint);
+  }
+  .tier-row {
+    display: grid; gap: 0.75rem 1rem; align-items: end;
+    grid-template-columns: 1.1fr 1.1fr 1.4fr 0.6fr 0.6fr 1.4fr 1.1fr auto;
+    padding: 0.85rem 0.9rem; margin-bottom: 0.65rem; border-radius: 10px;
+    background: color-mix(in srgb, var(--tier-c, var(--faint)) 7%, transparent);
+    border-left: 3px solid color-mix(in srgb, var(--tier-c, var(--faint)) 55%, transparent);
+  }
+  /* .field sets display:flex, which would defeat the hidden attribute. */
+  .tier-row .field[hidden] { display: none; }
+  /* Pin the remove button to the last track so a hidden Base URL field
+     doesn't let it drift into column 7. */
+  .tier-row .tier-remove { grid-column: 8; grid-row: 1; }
+  .tier-row .field-hint { display: none; }
+  .tier-row .tr-key { position: relative; }
+  .tier-row .key-note {
+    position: absolute; right: 0; top: 0;
+    font-family: var(--font-mono); font-size: 0.58rem; color: var(--faint);
+  }
+  .tier-row .key-note.ok { color: var(--life); }
+  .tier-row .key-note.warn { color: var(--gold); }
+  .tier-remove {
+    background: none; border: 1px solid transparent; color: var(--faint);
+    cursor: pointer; border-radius: 6px; padding: 0.45rem 0.55rem;
+    font-size: 0.8rem; line-height: 1;
+  }
+  .tier-remove:hover { color: var(--ink); border-color: var(--faint); }
+  @media (max-width: 900px) {
+    .tier-row { grid-template-columns: 1fr 1fr; }
+    .tier-row .tier-remove { grid-column: auto; grid-row: auto; justify-self: end; }
+  }
+</style>
+
+<script>
+  const PROVIDERS = {{ providers | tojson }};
+  const byId = Object.fromEntries(PROVIDERS.map(p => [p.id, p]));
+
+  const sel = document.getElementById('provider-select');
+  const modelInput = document.getElementById('model-input');
+  const modelHint = document.getElementById('model-hint');
+  const suggestions = document.getElementById('model-suggestions');
+  const baseInput = document.getElementById('base-url-input');
+  const baseHint = document.getElementById('base-url-hint');
+  const keyField = document.getElementById('key-field');
+  const keyHint = document.getElementById('key-hint');
+  const notes = document.getElementById('provider-notes');
+  const getKey = document.getElementById('get-key-link');
+  const initialModel = {{ current_model | tojson }};
+
+  // Build <option>s with DOM APIs, never innerHTML. Model ids arrive from the
+  // provider's /models endpoint — and `base_url` is founder-settable, so that
+  // response is untrusted input that must not be parsed as markup.
+  function fillOptions(host, items) {
+    host.textContent = '';
+    items.forEach(function (it) {
+      const o = document.createElement('option');
+      o.value = String(it.value == null ? '' : it.value);
+      if (it.label != null) o.textContent = String(it.label);
+      host.appendChild(o);
+    });
+  }
+  const asValues = (arr) => (arr || []).map((v) => ({ value: v }));
+
+  function apply(prov, resetModel) {
+    const p = byId[prov];
+    if (!p) return;
+    notes.textContent = p.notes || '';
+    // Model suggestions + placeholder
+    fillOptions(suggestions, asValues(p.suggested_models));
+    modelInput.placeholder = p.default_model || '';
+    modelHint.textContent = p.default_model ? `default: ${p.default_model}` : '';
+    if (resetModel) modelInput.value = p.default_model || '';
+    // Base URL placeholder
+    baseInput.placeholder = p.base_url || '';
+    baseHint.textContent = p.base_url ? `default: ${p.base_url}` : 'no default';
+    // API key field visibility
+    if (p.requires_key) {
+      keyField.style.display = '';
+      keyHint.textContent = p.key_env ? `or set env ${p.key_env}` : '';
+    } else {
+      keyField.style.display = 'none';
+      keyHint.textContent = '';
+    }
+    // Get-key link
+    if (p.docs_url) {
+      getKey.style.display = '';
+      getKey.href = p.docs_url;
+    } else {
+      getKey.style.display = 'none';
+    }
+  }
+
+  sel.addEventListener('change', () => apply(sel.value, true));
+  // On load: keep the saved/current model, just populate hints.
+  apply(sel.value, false);
+  if (initialModel) modelInput.value = initialModel;
+
+  // Live "refresh models" — query the provider's model list.
+  const refreshBtn = document.getElementById('refresh-models');
+  const keyInput = document.getElementById('api-key-input');
+  refreshBtn.addEventListener('click', async () => {
+    const p = byId[sel.value];
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '↻ loading…';
+    try {
+      const form = new URLSearchParams();
+      form.set('provider', sel.value);
+      form.set('base_url', baseInput.value || '');
+      form.set('api_key', (keyInput && keyInput.value) || '');
+      const res = await fetch('/control/llm/models', {
+        method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: form.toString(),
+      });
+      const data = await res.json();
+      if (data.models && data.models.length) {
+        fillOptions(suggestions, asValues(data.models));
+      }
+      if (data.ok && data.models && data.models.length) {
+        modelHint.style.color = '';
+        modelHint.textContent = `✓ ${data.models.length} models live from ${p.label} — click the field to choose`;
+      } else if (data.need_key) {
+        modelHint.style.color = 'var(--gold)';
+        modelHint.textContent = '🔑 paste your API key first, then refresh — showing known models meanwhile';
+        if (keyInput) keyInput.focus();
+      } else {
+        modelHint.style.color = 'var(--gold)';
+        modelHint.textContent = `${data.error || 'no models returned'} — showing known models`;
+      }
+    } catch (e) {
+      modelHint.style.color = 'var(--gold)';
+      modelHint.textContent = 'couldn’t list models — showing known suggestions';
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '↻ refresh list';
+    }
+  });
+
+  // ======== Model tiers ========
+  const EXISTING_TIERS = {{ tiers | tojson }};
+  const KEY_STATUS = {{ tier_key_status | tojson }};   // provider -> {status, env}
+  const TIER_COLORS = ['#e5b95e', '#8fd07c', '#7cb8d0', '#b89bd6', '#d0907c', '#d0c37c'];
+  const RANK_LABELS = {1: 'CEO', 3: 'mgmt', 6: 'staff', 10: 'intern'};
+
+  const rowsHost = document.getElementById('tier-rows');
+  const rowTpl = document.getElementById('tier-row-template');
+  const ladder = document.getElementById('tier-ladder');
+  const legend = document.getElementById('tier-legend');
+
+  function keyNoteFor(prov) {
+    const p = byId[prov] || {};
+    const s = (KEY_STATUS[prov] || {}).status || (p.requires_key ? 'missing' : 'none');
+    const env = (KEY_STATUS[prov] || {}).env || p.key_env || '';
+    switch (s) {
+      case 'none':    return {cls: 'ok',   note: 'no key needed', ph: 'no key needed', off: true};
+      case 'default': return {cls: 'ok',   note: 'using default key', ph: 'leave blank to reuse the default key'};
+      case 'saved':   return {cls: 'ok',   note: 'key saved ✓', ph: 'leave blank to keep the saved key'};
+      case 'env':     return {cls: 'ok',   note: 'from env ' + env, ph: 'leave blank to use ' + env};
+      default:        return {cls: 'warn', note: 'key needed', ph: env ? 'paste key (or set ' + env + ')' : 'paste API key'};
+    }
+  }
+
+  function makeRow(t) {
+    const frag = rowTpl.content.cloneNode(true);
+    const row = frag.querySelector('.tier-row');
+    const sel = row.querySelector('select[name=tier_provider]');
+    fillOptions(sel, PROVIDERS.map(p => ({ value: p.id, label: p.label })));
+    if (t) {
+      row.querySelector('[name=tier_name]').value = t.name || '';
+      sel.value = t.provider || PROVIDERS[0].id;
+      row.querySelector('[name=tier_model]').value = t.model || '';
+      row.querySelector('[name=tier_max_rank]').value = t.max_rank || 10;
+      row.querySelector('[name=tier_cost]').value = t.cost_multiplier != null ? t.cost_multiplier : 1;
+      row.querySelector('[name=tier_base_url]').value = t.base_url || '';
+    }
+    row.querySelector('.tier-remove').addEventListener('click', () => {
+      row.remove(); refresh();
+    });
+    row.addEventListener('input', refresh);
+    sel.addEventListener('change', () => { onProviderChange(row, true); refresh(); });
+    onProviderChange(row, false);
+    rowsHost.appendChild(frag);
+    return row;
+  }
+
+  function onProviderChange(row, resetModel) {
+    const prov = row.querySelector('select[name=tier_provider]').value;
+    const p = byId[prov] || {};
+    const modelIn = row.querySelector('[name=tier_model]');
+    modelIn.placeholder = p.default_model || 'model id';
+    if (resetModel) modelIn.value = '';
+    // Key field: status note + placeholder; disabled when no key is ever needed.
+    const keyIn = row.querySelector('[name=tier_key]');
+    const info = keyNoteFor(prov);
+    keyIn.placeholder = info.ph;
+    keyIn.disabled = !!info.off;
+    let note = row.querySelector('.key-note');
+    if (!note) {
+      note = document.createElement('span');
+      note.className = 'key-note';
+      row.querySelector('.tr-key').appendChild(note);
+    }
+    note.textContent = info.note;
+    note.className = 'key-note ' + info.cls;
+    // Base URL only matters for self-hosted servers.
+    const burl = row.querySelector('.tr-burl');
+    burl.hidden = !(p.kind === 'ollama' || p.id === 'local');
+    if (!burl.hidden) row.querySelector('[name=tier_base_url]').placeholder = p.base_url || 'http://127.0.0.1:11434/v1';
+  }
+
+  function currentSpecs() {
+    // Mirror the server's resolution: sorted by max_rank, first cover wins.
+    const rows = [...rowsHost.querySelectorAll('.tier-row')];
+    const specs = [];
+    rows.forEach((row, i) => {
+      const name = row.querySelector('[name=tier_name]').value.trim();
+      const rank = parseInt(row.querySelector('[name=tier_max_rank]').value, 10);
+      const model = row.querySelector('[name=tier_model]').value.trim();
+      const prov = row.querySelector('select[name=tier_provider]').value;
+      const color = TIER_COLORS[i % TIER_COLORS.length];
+      row.style.setProperty('--tier-c', color);
+      if (name && rank >= 1 && rank <= 10) {
+        specs.push({name, rank, color, label: model || (byId[prov] || {}).default_model || prov});
+      }
+    });
+    specs.sort((a, b) => a.rank - b.rank);
+    return specs;
+  }
+
+  function refresh() {
+    const specs = currentSpecs();
+    let usedDefault = false;
+    // Tier names/models are founder-typed; build the ladder and legend with
+    // DOM APIs so a name containing markup renders as text, not HTML.
+    ladder.textContent = '';
+    for (let r = 1; r <= 10; r++) {
+      const t = specs.find(s => r <= s.rank);
+      const rung = document.createElement('div');
+      rung.className = t ? 'rung covered' : 'rung';
+      rung.title = t ? `rank ${r} → ${t.name}` : `rank ${r} → default provider`;
+      if (t) rung.style.setProperty('--tier-c', t.color);
+      else usedDefault = true;
+      const rn = document.createElement('span');
+      rn.className = 'rn';
+      rn.textContent = String(r);
+      const rl = document.createElement('span');
+      rl.className = 'rl';
+      rl.textContent = RANK_LABELS[r] || ' ';
+      rung.appendChild(rn); rung.appendChild(rl);
+      ladder.appendChild(rung);
+    }
+    legend.textContent = '';
+    specs.forEach(function (s) {
+      const item = document.createElement('span');
+      item.style.setProperty('--tier-c', s.color);
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      item.appendChild(sw);
+      item.appendChild(document.createTextNode(`${s.name} · ${s.label}`));
+      legend.appendChild(item);
+    });
+    if (usedDefault || !specs.length) {
+      const item = document.createElement('span');
+      item.className = 'default';
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      item.appendChild(sw);
+      item.appendChild(document.createTextNode('default provider (configured above)'));
+      legend.appendChild(item);
+    }
+  }
+
+  document.getElementById('add-tier').addEventListener('click', () => {
+    makeRow(null); refresh();
+  });
+
+  document.getElementById('tier-example').addEventListener('click', () => {
+    rowsHost.textContent = '';
+    const pick = (ids) => ids.find(id => byId[id]) || PROVIDERS[0].id;
+    const anth = pick(['anthropic']), oai = pick(['openai']), loc = pick(['ollama', 'local']);
+    makeRow({name: 'frontier', provider: anth, model: (byId[anth] || {}).default_model, max_rank: 2, cost_multiplier: 12});
+    makeRow({name: 'everyday', provider: oai, model: (byId[oai] || {}).default_model, max_rank: 6, cost_multiplier: 3});
+    makeRow({name: 'economy', provider: loc, model: (byId[loc] || {}).default_model, max_rank: 10, cost_multiplier: 1});
+    refresh();
+  });
+
+  EXISTING_TIERS.forEach(t => makeRow(t));
+  refresh();
+
+  // ======== Publish targets ========
+  const EXISTING_TARGETS = {{ publish_targets | tojson }};
+  const pubHost = document.getElementById('pub-rows');
+  const pubTpl = document.getElementById('pub-row-template');
+
+  function pubApplyKind(row) {
+    const kind = row.querySelector('[name=pub_kind]').value;
+    const dest = row.querySelector('[name=pub_dest]');
+    const trust = row.querySelector('.pr-trust');
+    if (kind === 'folder') {
+      dest.placeholder = 'C:\\sites\\docs or /var/www/docs';
+      trust.style.visibility = 'hidden';
+    } else {
+      dest.placeholder = 'https://hooks.slack.com/services/…';
+      trust.style.visibility = '';
+    }
+  }
+
+  function makePubRow(t) {
+    const row = pubTpl.content.firstElementChild.cloneNode(true);
+    if (t) {
+      row.querySelector('[name=pub_name]').value = t.name || '';
+      row.querySelector('[name=pub_kind]').value = t.kind || 'folder';
+      row.querySelector('[name=pub_dest]').value = t.dest || '';
+      row.querySelector('[name=pub_trusted]').value = t.trusted ? '1' : '0';
+    }
+    row.querySelector('.pub-remove').addEventListener('click', () => row.remove());
+    row.querySelector('[name=pub_kind]').addEventListener('change', () => pubApplyKind(row));
+    pubHost.appendChild(row);
+    pubApplyKind(row);
+    return row;
+  }
+
+  document.getElementById('add-pub').addEventListener('click', () => {
+    const row = makePubRow(null);
+    row.querySelector('[name=pub_name]').focus();
+  });
+
+  EXISTING_TARGETS.forEach(t => makePubRow(t));
+</script>
+{% endblock %}

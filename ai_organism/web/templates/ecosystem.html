@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Ecosystem — population, niches, diversity{% endblock %}
+{% block nav_ecosystem %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Evolve · population dynamics</div>
+  <h1>Ecosystem</h1>
+  <p>The company as a self-regulating population. Selection runs inside a carrying
+     capacity, grows and prunes by niche, and keeps its gene pool from collapsing —
+     never driving itself extinct.</p>
+</div>
+
+<div class="stats-grid animate-in" style="animation-delay: 0.05s;">
+  <div class="stat-card">
+    <div class="stat-icon">🦠</div>
+    <div class="stat-value">{{ population.size }}{% if population.capacity %}<span style="color:var(--faint); font-size:0.6em;"> / ~{{ population.capacity }}</span>{% endif %}</div>
+    <div class="stat-label">{% if population.capacity %}cells of carrying capacity{% else %}cells (unbounded — no budget){% endif %}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🌡️</div>
+    <div class="stat-value" style="color: {% if crowd_pct >= 90 %}var(--blood){% elif crowd_pct >= 70 %}var(--gold){% else %}var(--life){% endif %};">{% if population.capacity %}{{ crowd_pct }}%{% else %}—{% endif %}</div>
+    <div class="stat-label">Crowding (population ÷ capacity)</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">⚖️</div>
+    <div class="stat-value">≤ {{ population.mortality_budget }}</div>
+    <div class="stat-label">Cull this period · floor {{ population.floor }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🧬</div>
+    <div class="stat-value">{% if mean_div is not none %}{{ "%.2f"|format(mean_div) }}{% else %}—{% endif %}</div>
+    <div class="stat-label">Mean genetic diversity</div>
+  </div>
+</div>
+
+<!-- ── Carrying capacity ─────────────────────────────────────────────── -->
+<div class="glass-panel animate-in" style="animation-delay: 0.12s;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Carrying capacity</h2>
+    <span class="hint">the token budget is the environment's energy — it sets how many cells can live</span>
+  </div>
+  {% if population.capacity %}
+  <div style="position: relative; margin: 1.4rem 0 0.4rem;">
+    <div style="height: 20px; background: var(--bg0); border-radius: 10px; overflow: hidden; position: relative;">
+      <div style="height:100%; width: {{ [pop_pct, 100]|min }}%;
+                  background: {% if crowd_pct >= 90 %}var(--blood){% elif crowd_pct >= 70 %}var(--gold){% else %}var(--life){% endif %};
+                  opacity: 0.85;
+                  border-radius: 10px; transition: width 0.9s var(--ease);"></div>
+    </div>
+    {% if floor_pct is not none %}
+    <div title="Extinction floor — never fire below this"
+         style="position:absolute; top:-4px; bottom:-4px; left: {{ floor_pct }}%;
+                width: 2px; background: var(--blood); opacity: 0.85;"></div>
+    <div style="position:absolute; left: {{ floor_pct }}%; top: 24px; transform: translateX(-50%);
+                font-size: 0.62rem; color: var(--blood); font-family: var(--font-mono);">floor {{ population.floor }}</div>
+    {% endif %}
+  </div>
+  <p class="muted" style="font-size: 0.76rem; margin-top: 1.4rem;">
+    <strong>{{ population.size }}</strong> living cells against a sustainable
+    <strong>~{{ population.capacity }}</strong>. Mortality is
+    <strong>density-dependent</strong>: at {{ crowd_pct }}% crowding the period may
+    cull at most <strong>{{ population.mortality_budget }}</strong>
+    ({{ "%.0f"|format(population.cull_fraction * 100) }}% of the population) — fierce
+    when crowded, relaxed when there's energy to spare.
+  </p>
+  {% else %}
+  <p class="muted" style="font-size: 0.78rem; margin-top: 1rem;">
+    No daily token budget is set, so the environment has <strong>no carrying
+    capacity</strong> — population isn't energy-bounded.
+    <a href="/settings#budgets" style="color: var(--gold);">Set a daily token budget
+    in Settings → Budgets</a> to make it the ecosystem's energy supply. The extinction floor
+    (<strong>{{ population.floor }}</strong> cells) and per-organ niche protection
+    still apply.
+  </p>
+  {% endif %}
+  <div style="margin-top: 1rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">
+    <span class="eco-badge {{ 'on' if enforced.population else 'off' }}">{{ '✓' if enforced.population else '○' }} population dynamics</span>
+    <span class="eco-badge {{ 'on' if enforced.speciation else 'off' }}">{{ '✓' if enforced.speciation else '○' }} speciation</span>
+    <span class="eco-badge {{ 'on' if enforced.adaptive_mutation else 'off' }}">{{ '✓' if enforced.adaptive_mutation else '○' }} adaptive mutation</span>
+  </div>
+</div>
+
+<!-- ── Niches ────────────────────────────────────────────────────────── -->
+<div class="section-title animate-in" style="animation-delay: 0.18s;">
+  <h2>Niches</h2>
+  <span class="hint">
+    {% if grow_n %}{{ grow_n }} under-served · {% endif %}
+    {% if collapse_n %}{{ collapse_n }} collapsing · {% endif %}
+    roles as species — grow into demand, retire when the niche empties
+  </span>
+</div>
+{% if niches %}
+<table class="data-table animate-in" style="animation-delay: 0.22s;">
+  <thead><tr><th>Organ (role)</th><th>Cells</th><th>Backlog</th><th>/ cell</th><th>Closed</th><th>Turns</th><th>Verdict</th></tr></thead>
+  <tbody>
+    {% for n in niches %}
+    <tr>
+      <td style="color: var(--ink); font-weight: 500;">{{ n.role }}</td>
+      <td class="mono">{{ n.agents }}</td>
+      <td class="mono">{{ n.backlog }}</td>
+      <td class="mono" style="{% if n.verdict == 'grow' %}color:var(--life); font-weight:600;{% endif %}">{{ "%.1f"|format(n.backlog_per_agent) }}</td>
+      <td class="mono">{{ n.closed_recent }}</td>
+      <td class="mono">{{ n.turns_recent }}</td>
+      <td><span class="pill" style="background: {{ n.theme.color }}1a; color: {{ n.theme.color }}; border: 1px solid {{ n.theme.color }}3a;">{{ n.theme.glyph }} {{ n.theme.label }}</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state animate-in"><div class="empty-icon">🌱</div>No active roles yet.</div>
+{% endif %}
+
+<!-- ── Diversity & adaptive mutation ─────────────────────────────────── -->
+<div class="section-title animate-in" style="animation-delay: 0.28s;">
+  <h2>Genetic diversity &amp; adaptive mutation</h2>
+  <span class="hint">selection consumes diversity — mutation rises to explore when a gene pool converges</span>
+</div>
+{% if diversity %}
+<table class="data-table animate-in" style="animation-delay: 0.32s;">
+  <thead><tr><th>Organ (role)</th><th>Pool</th><th>Diversity</th><th>Trend</th><th>→ mutation</th></tr></thead>
+  <tbody>
+    {% for d in diversity %}
+    {% set dcol = 'var(--blood)' if d.diversity < 0.25 else ('var(--gold)' if d.diversity < 0.5 else 'var(--life)') %}
+    {% set mcol = 'var(--blood)' if d.mutation_prob >= 0.8 else ('var(--gold)' if d.mutation_prob >= 0.5 else 'var(--life)') %}
+    <tr>
+      <td style="color: var(--ink); font-weight: 500;">{{ d.role }}</td>
+      <td class="mono">{{ d.genomes }}</td>
+      <td style="width: 34%;">
+        <div style="display:flex; align-items:center; gap:0.5rem;">
+          <div style="flex:1; height:6px; background:var(--bg0); border-radius:4px; overflow:hidden;">
+            <div style="height:100%; width:{{ (d.diversity * 100)|round(0,'floor') }}%; border-radius:4px; background:{{ dcol }};"></div>
+          </div>
+          <span class="mono" style="font-size:0.72rem; color:{{ dcol }};">{{ "%.2f"|format(d.diversity) }}</span>
+        </div>
+      </td>
+      <td>{% if d.stagnating %}<span style="color:var(--blood);">plateau</span>{% else %}<span style="color:var(--life);">climbing</span>{% endif %}</td>
+      <td class="mono" style="color:{{ mcol }};">p={{ "%.2f"|format(d.mutation_prob) }} <span style="color:var(--faint);">×{{ "%.2f"|format(d.mutation_strength) }}</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted" style="font-size: 0.72rem; margin-top: 0.6rem;">
+  High mutation = <span style="color:var(--blood);">exploring</span> (escape a converged
+  pool); low = <span style="color:var(--life);">exploiting</span> what works.
+</p>
+{% else %}
+<div class="empty-state animate-in"><div class="empty-icon">🧬</div>No genomes yet — run the organism or <code>ai-organism demo</code>.</div>
+{% endif %}
+
+<style>
+  .eco-badge {
+    font-size: 0.66rem; padding: 0.18rem 0.6rem; border-radius: 999px;
+    font-family: var(--font-mono); letter-spacing: 0.02em;
+  }
+  .eco-badge.on  { background: color-mix(in srgb, var(--life) 11%, transparent); color: var(--life); border: 1px solid color-mix(in srgb, var(--life) 30%, transparent); }
+  .eco-badge.off { background: var(--bg3); color: var(--faint); border: 1px solid var(--line2); }
+</style>
+{% endblock %}

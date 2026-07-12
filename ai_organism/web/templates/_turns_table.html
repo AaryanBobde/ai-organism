@@ -1,0 +1,26 @@
+{% import "_macros.html" as ui %}
+{% if turns %}
+<table class="data-table">
+  <thead>
+    <tr><th>#</th><th>Time</th><th>Agent</th><th>Backend</th><th>Tokens</th><th>Duration</th><th>Activity</th></tr>
+  </thead>
+  <tbody>
+    {% for t in turns %}
+    <tr>
+      <td><code>{{ t.id }}</code></td>
+      <td class="muted mono" style="font-size: 0.72rem; white-space: nowrap;">{{ t.ts | short(19) }}</td>
+      <td>{{ ui.agent_link(t.agent_id, names) }}</td>
+      <td><span class="pill pill-rank">{{ t.backend }}</span></td>
+      <td class="mono">{{ t.prompt_tokens + t.output_tokens }}</td>
+      <td class="mono">{{ t.duration_ms }}ms</td>
+      <td class="text-secondary">{{ t.summary | short(100) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">⚡</div>
+  No turns yet. Run <code>ai-organism run --turns 5</code> to start.
+</div>
+{% endif %}

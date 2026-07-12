@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Habitat{% endblock %}
+{% block nav_habitat %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Observe · outward</div>
+  <h1>Habitat</h1>
+  <p>The real repository your company lives in — every push, pull request, merge and publish it makes in the outside world.</p>
+</div>
+
+{% if not hc.enabled or not hc.remote %}
+<div class="callout warn animate-in stagger-1">
+  <div class="callout-icon">🏡</div>
+  <div class="callout-body">
+    <div class="callout-title">No habitat configured</div>
+    <div class="callout-text">
+      Give the company a real repository to live in: agents clone it, work on
+      <code>{{ hc.branch_prefix or 'aiorg/' }}</code> branches, and open PRs that wait
+      for your approval.
+      <a href="/settings#habitat" style="color: var(--gold); font-weight: 600;">Connect a
+      repository in Settings → GitHub Habitat&nbsp;→</a>
+    </div>
+  </div>
+</div>
+{% else %}
+
+<div class="glass-panel animate-in stagger-1" style="margin-bottom: 1.4rem;">
+  <div style="display: flex; flex-wrap: wrap; gap: 1.6rem; font-size: 0.84rem;">
+    <div><div class="stat-label" style="font-family: var(--font-mono); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint);">Remote</div>
+      <span class="mono">{{ hc.remote }}</span></div>
+    <div><div style="font-family: var(--font-mono); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint);">GitHub</div>
+      {% if hc.github_repo %}<span class="mono">{{ hc.github_repo }}</span>{% else %}<span class="muted">git-only mode</span>{% endif %}</div>
+    <div><div style="font-family: var(--font-mono); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint);">Branches</div>
+      <span class="mono">{{ hc.branch_prefix }}* → {{ hc.default_branch }}</span></div>
+    <div><div style="font-family: var(--font-mono); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint);">Pipeline</div>
+      {% if hc.allow_push %}<span class="pill pill-ok">push ✓</span>{% else %}<span class="pill pill-danger">push ✗</span>{% endif %}
+      {% if hc.allow_merge %}<span class="pill pill-ok" title="CI-green PRs merge without human review">auto-merge ✓</span>{% else %}<span class="pill" title="turn on auto-merge in Settings → GitHub Habitat to let green PRs land themselves">auto-merge off</span>{% endif %}
+      {% if token_set %}<span class="pill pill-ok">token ✓</span>{% else %}<span class="pill pill-warn" title="No token saved in Settings → GitHub Habitat, and {{ hc.token_env }} is empty">token ✗</span>{% endif %}</div>
+  </div>
+</div>
+
+{% if hc.github_repo %}
+<div class="section-title animate-in stagger-2">
+  <h2>Pull requests</h2>
+  <span class="hint">open PRs and their CI verdicts{% if hc.allow_merge %} — green ones can land without you{% endif %}</span>
+</div>
+<div class="animate-in stagger-2"
+     hx-get="/habitat/prs.partial" hx-trigger="load, every 60s" hx-swap="innerHTML">
+  <div class="empty-state"><div class="empty-icon">⏳</div><div>Asking GitHub…</div></div>
+</div>
+
+<div class="section-title animate-in stagger-3">
+  <h2>Open issues</h2>
+  <span class="hint">real demand — ingest with <code>ai-organism habitat issues --as-tasks</code></span>
+</div>
+<div class="animate-in stagger-3"
+     hx-get="/habitat/issues.partial" hx-trigger="load" hx-swap="innerHTML">
+  <div class="empty-state"><div class="empty-icon">⏳</div><div>Asking GitHub…</div></div>
+</div>
+{% endif %}
+
+<div class="section-title animate-in stagger-4">
+  <h2>Working copies</h2>
+  <span class="hint">each agent's private clone — branch and uncommitted changes</span>
+</div>
+<div class="animate-in stagger-4"
+     hx-get="/habitat/copies.partial" hx-trigger="load, sse-refresh from:body" hx-swap="innerHTML">
+  <div class="empty-state"><div class="empty-icon">⏳</div><div>Surveying clones…</div></div>
+</div>
+
+{% endif %}
+
+<div class="section-title animate-in stagger-5">
+  <h2>Publish targets</h2>
+  <span class="hint">where finished deliverables can ship — <code>task.publish</code></span>
+</div>
+{% if publish_targets %}
+<table class="data-table animate-in stagger-5">
+  <thead><tr><th>Name</th><th>Kind</th><th>Destination</th><th>Trust</th></tr></thead>
+  <tbody>
+  {% for t in publish_targets %}
+  <tr>
+    <td class="mono">{{ t.name }}</td>
+    <td>{{ '📁 folder' if t.kind == 'folder' else '📡 webhook' }}</td>
+    <td class="mono" style="font-size: 0.72rem;">{{ (t.path or t.url) | short(70) }}</td>
+    <td>{% if t.kind == 'folder' %}<span class="pill pill-ok">local</span>
+        {% elif t.trusted %}<span class="pill pill-ok">trusted</span>
+        {% else %}<span class="pill pill-warn" title="agents cannot post here until you set trusted: true">untrusted</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state animate-in stagger-5">
+  <div class="empty-icon">📤</div>
+  <div>No publish targets yet.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">
+    Add one — a folder (docs site, shared drive) or a webhook (Slack, Discord, your
+    API) — and agents can ship finished work there.
+    <a href="/settings#publish" style="color: var(--gold);">Add a target in
+    Settings → Publishing&nbsp;→</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="section-title animate-in stagger-6">
+  <h2>Outward activity</h2>
+  <span class="hint">every push, PR, merge and publish — from the audit chain</span>
+</div>
+{% if feed %}
+<table class="data-table animate-in stagger-6">
+  <thead><tr><th>When</th><th>What</th><th>By</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for f in feed %}
+  <tr>
+    <td class="mono" style="font-size: 0.72rem; white-space: nowrap;">{{ f.ts | short(19) }}</td>
+    <td>
+      {% if f.event == 'habitat.pushed' %}<span class="pill pill-role">⬆ push</span>
+      {% elif f.event == 'habitat.pr.opened' %}<span class="pill pill-warn">⎇ PR opened</span>
+      {% elif f.event == 'habitat.pr.merged' %}<span class="pill pill-ok">✓ merged</span>
+      {% elif f.event == 'deliverable.published' %}<span class="pill pill-gen">📤 published</span>
+      {% endif %}
+    </td>
+    <td>{{ ui.agent_link(f.actor_id, names) }}</td>
+    <td style="font-size: 0.8rem;">
+      {% if f.event == 'habitat.pushed' %}
+        pushed <code>{{ f.p.branch }}</code>
+      {% elif f.event == 'habitat.pr.opened' %}
+        {% if f.p.url %}<a href="{{ f.p.url }}" target="_blank" rel="noopener">{{ f.p.url | short(60) }}</a>{% else %}<code>{{ f.p.branch }}</code>{% endif %}
+        {% if f.p.task %} · <a href="/task/{{ f.p.task }}" style="color: var(--sub);">task</a>{% endif %}
+      {% elif f.event == 'habitat.pr.merged' %}
+        {% if f.p.url %}<a href="{{ f.p.url }}" target="_blank" rel="noopener">PR #{{ f.p.pr }}</a>{% else %}PR #{{ f.p.pr }}{% endif %}
+        from <code>{{ f.p.branch }}</code>
+      {% elif f.event == 'deliverable.published' %}
+        <a href="/task/{{ f.p.task_id }}" style="color: var(--sub);">{{ f.p.task_id }}</a>
+        → <code>{{ f.p.target }}</code> ({{ (f.p.files or []) | length }} file{{ '' if (f.p.files or []) | length == 1 else 's' }})
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state animate-in stagger-6">
+  <div class="empty-icon">🌱</div>
+  <div>No outward activity yet.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">
+    When agents push branches, open PRs, merge green ones or publish deliverables, the trail appears here.
+  </div>
+</div>
+{% endif %}
+{% endblock %}

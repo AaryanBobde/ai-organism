@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Evolution — learning curve{% endblock %}
+{% block nav_evolution %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Evolve · selection pressure</div>
+  <h1>Evolution</h1>
+  <p>Does the organism actually get better? Each generation is bred from the fittest of the last — this is the proof.</p>
+</div>
+
+<div class="stats-grid animate-in" style="animation-delay: 0.05s;">
+  <div class="stat-card">
+    <div class="stat-icon" style="color: {{ evo_color }}; opacity: 1;">{{ evo_glyph }}</div>
+    <div class="stat-value" style="font-size: 1.15rem; color: {{ evo_color }};">{{ evo_label }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Is the company learning? Improving means newer generations of role playbooks score better than the ones they replaced.">Trend across generations</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🧬</div>
+    <div class="stat-value">{{ cur.latest_generation }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Each role runs on a genome — a written playbook of how to do the job. When reviews score a genome, the best ones breed the next generation: keep what worked, mutate the rest.">Latest generation</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">📈</div>
+    <div class="stat-value">{{ "%+.3f"|format(cur.slope) }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Fitness is a 0–1 quality score from reviews of real work. This is the average improvement per generation — positive means evolution is paying off.">Fitness gained / generation</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🏆</div>
+    <div class="stat-value">{% if cur.best_generation is not none %}gen {{ cur.best_generation }}{% else %}—{% endif %}</div>
+    <div class="stat-label">Fittest generation</div>
+  </div>
+</div>
+
+<div class="glass-panel animate-in" style="animation-delay: 0.12s;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Learning curve</h2>
+    <span class="hint">mean genome fitness (0–1) vs. generation</span>
+  </div>
+
+  {% if chart %}
+  <svg class="evo-chart" viewBox="0 0 {{ chart.w }} {{ chart.h }}" width="100%"
+       style="--evo: {{ evo_color }}; margin-top: 0.5rem;" role="img"
+       aria-label="Fitness by generation learning curve">
+    <defs>
+      <linearGradient id="evofill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--evo)" stop-opacity="0.2" />
+        <stop offset="100%" stop-color="var(--evo)" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+    {% for t in chart.yticks %}
+    <line x1="40" x2="{{ chart.w }}" y1="{{ t.y }}" y2="{{ t.y }}"
+          stroke="rgba(237,241,229,0.06)" stroke-width="1" />
+    <text x="32" y="{{ t.y + 3 }}" text-anchor="end" font-size="9"
+          fill="#6d7c68" font-family="Spline Sans Mono, monospace">{{ "%.2f"|format(t.v) }}</text>
+    {% endfor %}
+    <path d="{{ chart.area }}" fill="url(#evofill)" />
+    <polyline points="{{ chart.line }}" fill="none" stroke="var(--evo)"
+              stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+    {% for d in chart.dots %}
+    <circle cx="{{ d.x }}" cy="{{ d.y }}" r="3.6" fill="var(--evo)"
+            stroke="#0f140f" stroke-width="1.5">
+      <title>gen {{ d.g }} · fitness {{ "%.0f"|format(d.f * 100) }}%</title>
+    </circle>
+    <text x="{{ d.x }}" y="{{ chart.pb + 18 }}" text-anchor="middle" font-size="9"
+          fill="#8a9784" font-family="Spline Sans Mono, monospace">g{{ d.g }}</text>
+    {% endfor %}
+  </svg>
+  <p class="muted" style="font-size: 0.74rem; margin-top: 0.5rem;">
+    {% if cur.basis == "recorded" %}
+      Based on <strong>recorded genome fitness</strong> — composite review outcomes folded back into each genome.
+    {% elif cur.basis == "projected" %}
+      <em>Projected</em> from active agents' latest review scores by the generation each one runs.
+      Run a review period (<code>ai-organism review run -p P&lt;n&gt;</code>) to record ground-truth genome fitness.
+    {% endif %}
+    {% if cur.delta is not none and cur.generations > 1 %}
+      Net change from first to latest rated generation:
+      <strong style="color: {{ evo_color }};">{{ "%+.0f"|format(cur.delta * 100) }}%</strong>.
+    {% endif %}
+  </p>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">🌱</div>
+    No evolutionary history yet. Once the organism runs and breeds across review
+    periods, its learning curve appears here.
+  </div>
+  {% endif %}
+</div>
+
+<div class="section-title animate-in" style="animation-delay: 0.2s;">
+  <h2>By generation</h2>
+</div>
+{% if cur.points %}
+<table class="data-table animate-in" style="animation-delay: 0.24s;">
+  <thead><tr><th>Generation</th><th>Genomes</th><th>Rated</th><th>Mean fitness</th><th></th></tr></thead>
+  <tbody>
+    {% for p in cur.points %}
+    <tr>
+      <td><span class="pill pill-gen">🧬 gen {{ p.generation }}</span></td>
+      <td>{{ p.genomes if p.genomes else "—" }}</td>
+      <td>{{ p.rated }}</td>
+      <td class="mono">{% if p.mean_fitness is not none %}{{ "%.0f"|format(p.mean_fitness * 100) }}%{% else %}—{% endif %}</td>
+      <td style="width: 40%;">
+        {% if p.mean_fitness is not none %}
+        <div style="height:6px; background:var(--bg0); border-radius:4px; overflow:hidden;">
+          <div style="height:100%; width:{{ (p.mean_fitness * 100)|round(0, 'floor') }}%; border-radius:4px;
+               background:{{ evo_color }};"></div>
+        </div>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state animate-in"><div class="empty-icon">🧬</div>No genomes yet.</div>
+{% endif %}
+{% endblock %}

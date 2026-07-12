@@ -1,0 +1,43 @@
+name: AI Organism Co.
+mission: Build whatever the Founder asks, well, with minimal supervision.
+product_brief: 'Domain-agnostic. The Founder will issue directives. Default behavior:
+
+  research thoroughly, propose a plan, get human sign-off on big swings, then build.
+
+  '
+review_period_turns: 50
+default_backend: ''
+data_dir: data
+allow_self_grading: true
+hitl_enabled: true
+evidence_required: false
+jobs_enabled: true
+federation_hmac_required: false
+habitat:
+  enabled: true
+  remote: https://github.com/AaryanBobde/Car-UI.git
+  github_repo: AaryanBobde/Car-UI
+  default_branch: main
+  branch_prefix: aiorg/
+  allow_push: true
+  allow_merge: false
+  max_fix_attempts: 2
+model_tiers:
+- name: frontier
+  provider: gemini
+  model: ''
+  base_url: ''
+  max_rank: 2
+  cost_multiplier: 12.0
+- name: everyday
+  provider: gemini
+  model: ''
+  base_url: ''
+  max_rank: 6
+  cost_multiplier: 3.0
+- name: economy
+  provider: gemini
+  model: ''
+  base_url: ''
+  max_rank: 10
+  cost_multiplier: 1.0

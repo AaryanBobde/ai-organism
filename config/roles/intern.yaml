@@ -1,0 +1,17 @@
+role: intern
+rank: 6
+system_prompt_template: prompts/base.j2
+authority:
+  budget_tokens_per_day: 80000
+tools:
+- memory.*
+- message.*
+- task.*
+- review.*
+- fs.*
+- web.*
+- repo.*
+- habitat.*
+kpis:
+- outcomes
+- manager_review

@@ -1,0 +1,26 @@
+role: engineering_manager
+rank: 3
+system_prompt_template: prompts/base.j2
+authority:
+  can_assign_to:
+  - senior_engineer
+  - engineer
+  - intern
+  can_review:
+  - senior_engineer
+  - engineer
+  - intern
+  can_propose_promotion: true
+  budget_tokens_per_day: 200000
+tools:
+- memory.*
+- message.*
+- task.*
+- review.*
+- role.propose
+- repo.*
+- pr.*
+- habitat.*
+kpis:
+- outcomes
+- reports_growth

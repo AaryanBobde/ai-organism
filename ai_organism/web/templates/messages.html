@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Messages{% endblock %}
+{% block nav_messages %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Direct · traffic</div>
+  <h1>Messages</h1>
+  <p>Every message passed between your agents — directives, reports, and escalations.</p>
+</div>
+
+<div class="glass-panel animate-in" style="animation-delay: 0.05s; margin-bottom: 1.25rem; padding: 0.85rem 1rem;">
+  <form method="get" action="/messages" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+    <select class="form-input" name="kind" style="max-width: 200px;">
+      <option value="">All types</option>
+      {% for k in kinds %}
+      <option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ k }}</option>
+      {% endfor %}
+    </select>
+    <select class="form-input" name="agent" style="max-width: 240px;">
+      <option value="">Any agent</option>
+      {% for a in agents %}
+      <option value="{{ a.id }}" {% if a.id == agent %}selected{% endif %}>{{ a.name }} — {{ a.role }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn">Filter</button>
+    {% if kind or agent %}<a href="/messages" class="muted" style="font-size: 0.82rem;">✕ Clear</a>{% endif %}
+  </form>
+</div>
+
+{% if msgs %}
+<div class="animate-in" style="animation-delay: 0.12s; overflow-x: auto;">
+  <table class="data-table">
+    <thead><tr><th>#</th><th>Time</th><th>From</th><th>To</th><th>Type</th><th>Subject</th><th>Body</th></tr></thead>
+    <tbody>
+      {% for m in msgs %}
+      <tr>
+        <td><code>{{ m.id }}</code></td>
+        <td class="muted mono" style="font-size: 0.72rem;">{{ m.ts | short(19) }}</td>
+        <td>{{ ui.agent_link(m.sender_id, names) }}</td>
+        <td>{{ ui.agent_link(m.recipient_id, names) }}</td>
+        <td><span class="pill pill-{% if m.kind == 'directive' %}warn{% elif m.kind == 'report' %}ok{% elif m.kind == 'escalation' %}danger{% else %}role{% endif %}">{{ m.kind }}</span></td>
+        <td class="text-secondary">{{ m.subject | short(40) }}</td>
+        <td class="text-secondary">{{ m.body | short(180) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state animate-in" style="animation-delay: 0.12s;">
+  <div class="empty-icon">💬</div>
+  No messages match your filters
+</div>
+{% endif %}
+{% endblock %}

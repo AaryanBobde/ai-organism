@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}{{ company }} — Field Station{% endblock %}
+{% block nav_overview %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Observe · command</div>
+  <h1>{{ company }}</h1>
+  <p>A living AI company — it works, evolves, and reports to you.</p>
+</div>
+
+<!-- Organism vital signs: SSE-refreshed live, slow poll as fallback. -->
+<div class="animate-in" style="margin-bottom: 1.4rem;"
+     hx-get="/vitals.partial" hx-trigger="load, every 30s, sse-refresh from:body" hx-swap="innerHTML">
+  <div class="glass-panel"><div class="empty-state" style="padding: 1.5rem;">Reading vital signs…</div></div>
+</div>
+
+{# First-run guidance: walk a new Founder through setup → start. #}
+{% if not provider_has_key %}
+<div class="callout warn animate-in">
+  <div class="callout-icon">🔑</div>
+  <div class="callout-body">
+    <div class="callout-title">Connect an AI provider to begin</div>
+    <div class="callout-text">Your agents need a brain before they can think.
+      The setup guide walks you through it — a free Google AI Studio key takes
+      about a minute, and any other provider works too.</div>
+  </div>
+  <div class="callout-action">
+    <a href="/welcome" class="btn btn-primary btn-lg">Open the setup guide →</a>
+    <a href="/settings" class="btn" style="margin-left: 0.4rem;">Settings</a>
+  </div>
+</div>
+{% elif not worker.running and n_turns == 0 %}
+<div class="callout info animate-in">
+  <div class="callout-icon">🌱</div>
+  <div class="callout-body">
+    <div class="callout-title">You're ready to launch</div>
+    <div class="callout-text">Provider connected. Start the worker to bring your company to life, then send a directive below.</div>
+  </div>
+  <div class="callout-action">
+    <form method="post" action="/control/run/start">
+      <button type="submit" class="btn btn-primary btn-lg">▶ Start the company</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="stats-grid">
+  <div class="stat-card animate-in stagger-1">
+    <div class="stat-icon">🦠</div>
+    <div class="stat-value">{{ n_active }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="AI employees currently on staff. The CEO delegates your directives down this org; manage them on the Roster page.">Active Agents</span></div>
+  </div>
+  <div class="stat-card animate-in stagger-2">
+    <div class="stat-icon">🗂</div>
+    <div class="stat-value"><a href="/tasks">{{ n_open_tasks }}</a></div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Work items the agents created for themselves and each other that aren't finished yet. Click the number to inspect them.">Open Tasks</span></div>
+  </div>
+  <div class="stat-card animate-in stagger-3">
+    <div class="stat-icon">⚡</div>
+    <div class="stat-value">{{ n_turns }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="One turn = one agent waking up, thinking, and acting (sending messages, using tools). The scheduler hands turns to whoever has unread messages or open work.">Turns Run</span></div>
+  </div>
+  <div class="stat-card animate-in stagger-4">
+    <div class="stat-icon">🪙</div>
+    <div class="stat-value">{{ "{:,}".format(tokens) }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Total AI tokens the company has ever consumed — its lifetime food bill. Daily budgets live in Settings.">Tokens Used</span></div>
+  </div>
+  <div class="stat-card animate-in stagger-5">
+    <div class="stat-icon">🍂</div>
+    <div class="stat-value">{{ n_fired }}</div>
+    <div class="stat-label"><span class="tip" tabindex="0"
+      data-tip="Agents let go — by you, or by the company as underperforming roles shrink. Departures show up under Life Events.">Fired</span></div>
+  </div>
+  <div class="stat-card animate-in stagger-6">
+    <div class="stat-icon">🚨</div>
+    <div class="stat-value"><a href="/escalations">{{ n_escalations }}</a></div>
+    <div class="stat-label"><span class="tip tip-left" tabindex="0"
+      data-tip="Questions agents raised to you and are waiting on. An agent stays blocked until you reply — answer these first.">Open Escalations</span></div>
+  </div>
+</div>
+
+<!-- Live status: AI provider, token spend, worker (SSE-refreshed). -->
+<div class="animate-in" style="animation-delay: 0.14s;"
+     hx-get="/overview/status.partial" hx-trigger="load, every 30s, sse-refresh from:body" hx-swap="innerHTML">
+  <div class="glass-panel" style="margin-bottom: 1.4rem;">
+    <div class="empty-state" style="padding: 1rem;">Loading status…</div>
+  </div>
+</div>
+
+<div class="glass-panel animate-in" style="animation-delay: 0.2s; margin-bottom: 1.4rem;">
+  <div class="section-title" style="margin-top: 0;">
+    <h2 style="margin: 0;">Send a Directive</h2>
+    <span class="hint">a formal goal — the founder's seal on the company's next move</span>
+  </div>
+  <form method="post" action="/control/directive" style="margin-top: 0.8rem;">
+    <div style="display: flex; gap: 0.5rem; margin-bottom: 0.55rem;">
+      <select class="form-input" name="to" style="max-width: 320px;">
+        <option value="">CEO (highest-ranked)</option>
+        {% for a in active_agents %}
+        <option value="{{ a.id }}">{{ a.name }} — {{ a.role }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <textarea class="form-textarea" name="body" rows="3" required
+              placeholder="What should the company do next? Be specific about goals and constraints..."></textarea>
+    <div style="margin-top: 0.65rem;">
+      <button type="submit" class="btn btn-primary">Send directive</button>
+    </div>
+  </form>
+</div>
+
+<div class="overview-columns">
+  <section>
+    <div class="section-title animate-in" style="animation-delay: 0.24s; margin-top: 0.4rem;">
+      <h2><span class="tip" tabindex="0"
+        data-tip="The organism's biography: hires (births), promotions, playbook evolutions, and departures — the structural changes, not the day-to-day chatter.">Life Events</span></h2>
+      <span class="hint">births, evolutions &amp; departures</span>
+    </div>
+    <div class="glass-panel animate-in" style="animation-delay: 0.27s; padding: 0.8rem;"
+         hx-get="/lifecycle.partial" hx-trigger="load, every 45s, sse-refresh from:body" hx-swap="innerHTML">
+      <div class="empty-state" style="padding: 1rem;">Reading the organism's history…</div>
+    </div>
+  </section>
+  <section>
+    <div class="section-title animate-in" style="animation-delay: 0.24s; margin-top: 0.4rem;">
+      <h2><span class="tip" tabindex="0"
+        data-tip="Every agent turn as it happens: who thought, what they did, and what it cost in tokens.">Live Activity</span></h2>
+      <span class="hint">streams as agents take turns</span>
+    </div>
+    <div class="animate-in" style="animation-delay: 0.27s; overflow-x: auto;"
+         hx-get="/turns.partial" hx-trigger="load, every 30s, sse-refresh from:body" hx-swap="innerHTML">
+      <div class="empty-state">
+        <div class="empty-icon">⏳</div>
+        Loading activity feed...
+      </div>
+    </div>
+  </section>
+</div>
+
+<style>
+  .overview-columns {
+    display: grid; gap: 1.1rem;
+    grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+  @media (max-width: 1100px) { .overview-columns { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}

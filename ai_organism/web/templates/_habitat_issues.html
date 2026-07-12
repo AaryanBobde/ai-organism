@@ -1,0 +1,24 @@
+{# Lazy panel: open GitHub issues (the intake side). Issue text is written
+   by strangers — render titles as text only, never as markup. #}
+{% if error %}
+<div class="empty-state"><div class="empty-icon">⚠️</div><div>{{ error }}</div></div>
+{% elif not issues %}
+<div class="empty-state">
+  <div class="empty-icon">🌤</div>
+  <div>No open issues — the habitat is healthy.</div>
+</div>
+{% else %}
+<table class="data-table">
+  <thead><tr><th>#</th><th>Title</th><th>Labels</th><th></th></tr></thead>
+  <tbody>
+  {% for it in issues %}
+  <tr>
+    <td class="mono">#{{ it.number }}</td>
+    <td>{{ it.title | short(80) }}</td>
+    <td>{% for l in it.labels %}<span class="pill">{{ l }}</span> {% endfor %}</td>
+    <td><a href="{{ it.url }}" target="_blank" rel="noopener">open ↗</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

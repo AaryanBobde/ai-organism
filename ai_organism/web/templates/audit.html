@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Audit Log{% endblock %}
+{% block nav_audit %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">System · record</div>
+  <h1>Audit Log</h1>
+  <p>Complete trail of structural changes — hires, fires, promotions, reviews, collusion flags.</p>
+</div>
+
+{% if events %}
+<div class="animate-in" style="animation-delay: 0.08s; overflow-x: auto;">
+  <table class="data-table">
+    <thead><tr><th>ID</th><th>Timestamp</th><th>Actor</th><th>Event</th><th>Details</th></tr></thead>
+    <tbody>
+      {% for e in events %}
+      <tr>
+        <td><code>{{ e.id }}</code></td>
+        <td class="muted mono" style="font-size: 0.72rem;">{{ e.ts | short(19) }}</td>
+        <td>{% if e.actor_id %}{{ ui.agent_link(e.actor_id, names) }}{% else %}<span class="muted">system</span>{% endif %}</td>
+        <td><code style="background: color-mix(in srgb, var(--stain) 9%, transparent); color: var(--stain);">{{ e.event }}</code></td>
+        <td class="text-secondary" style="max-width: 400px; word-break: break-word; font-size: 0.76rem;">{{ e.detail | short(200) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state animate-in" style="animation-delay: 0.08s;">
+  <div class="empty-icon">📜</div>
+  No audit events yet
+</div>
+{% endif %}
+{% endblock %}

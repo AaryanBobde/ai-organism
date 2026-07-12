@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Organism Playground</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f140f'/%3E%3Ccircle cx='16' cy='16' r='9.5' fill='none' stroke='%238fd07c' stroke-width='1.6'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23e5b95e'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg0: #0a0e0a; --bg1: #0f140f; --bg2: #151c14; --bg3: #1c241a;
+    --line: #253021; --line2: #34422e;
+    --ink: #edf1e5; --sub: #a4b19c; --faint: #6d7c68; --ghost: #46523f;
+    --life: #8fd07c; --gold: #e5b95e; --gold-ink: #241b06;
+    --stain: #bda7e0; --blood: #e5847a; --water: #93b8c9;
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-ui: 'Instrument Sans', system-ui, sans-serif;
+    --font-mono: 'Spline Sans Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg0); color: var(--ink);
+    font-family: var(--font-ui); font-size: 15px; line-height: 1.55;
+    min-height: 100vh;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 90% at 70% -10%, rgba(143, 208, 124, 0.06), transparent 55%),
+      radial-gradient(100% 80% at 0% 100%, rgba(229, 185, 94, 0.04), transparent 50%);
+  }
+  a { color: var(--gold); text-decoration: none; }
+  a:hover { color: #f0cd85; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+  .wrap { position: relative; max-width: 880px; margin: 0 auto; padding: 3.5rem 1.5rem 4rem; }
+  .logo-row { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 2.4rem; }
+  .logo-row svg { flex: 0 0 auto; }
+  .logo-row .nm { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; }
+  .logo-row .st {
+    display: block; font-family: var(--font-mono); font-size: 0.56rem; font-weight: 500;
+    letter-spacing: 0.22em; text-transform: uppercase; color: var(--faint); margin-top: 1px;
+  }
+  .eyebrow {
+    display: flex; align-items: center; gap: 0.55rem;
+    font-family: var(--font-mono); font-size: 0.62rem; font-weight: 600;
+    letter-spacing: 0.26em; text-transform: uppercase; color: var(--faint);
+    margin-bottom: 0.7rem;
+  }
+  .eyebrow::before { content: ''; width: 18px; height: 1px; background: var(--gold); }
+  h1 {
+    font-family: var(--font-display);
+    font-size: 2.7rem; font-weight: 500;
+    letter-spacing: -0.01em; line-height: 1.1; margin-bottom: 0.8rem;
+  }
+  h1 em { font-style: italic; color: var(--life); }
+  .tagline { color: var(--sub); font-size: 1rem; max-width: 620px; margin-bottom: 1.3rem; }
+  .tour-row { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; margin-bottom: 2.2rem; }
+  .tour-row .btn { margin-top: 0; }
+  .tour-sub { color: var(--faint); font-size: 0.82rem; max-width: 340px; }
+  .err {
+    border: 1px solid color-mix(in srgb, var(--blood) 40%, transparent);
+    background: color-mix(in srgb, var(--blood) 9%, transparent);
+    color: var(--blood); border-radius: 11px; padding: 0.8rem 1rem; margin-bottom: 1.2rem;
+    font-size: 0.9rem;
+  }
+  .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.2rem; align-items: start; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 2.1rem; } }
+  .card {
+    background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 14px; padding: 1.4rem;
+  }
+  .card h2 { font-family: var(--font-ui); font-size: 1.02rem; font-weight: 600; margin-bottom: 0.9rem; }
+  label {
+    display: block; font-family: var(--font-mono);
+    font-size: 0.62rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--faint); margin: 0.9rem 0 0.35rem;
+  }
+  input[type=text], input[type=email], input[type=password], textarea {
+    width: 100%; font-family: var(--font-ui); font-size: 0.92rem;
+    padding: 0.62rem 0.85rem; background: var(--bg0);
+    border: 1px solid var(--line2); border-radius: 9px; color: var(--ink);
+    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input[type=text]:focus, input[type=email]:focus, input[type=password]:focus, textarea:focus {
+    border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent);
+  }
+  input::placeholder, textarea::placeholder { color: var(--ghost); }
+  textarea { resize: vertical; min-height: 66px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.45rem; margin-top: 1.1rem;
+    font-family: var(--font-ui); font-size: 0.92rem; font-weight: 600;
+    padding: 0.62rem 1.35rem; border-radius: 10px; cursor: pointer;
+    background: var(--gold); border: 1px solid var(--gold); color: var(--gold-ink);
+    transition: box-shadow 0.25s, transform 0.25s, background 0.25s;
+  }
+  .btn:hover {
+    background: #f0cd85; border-color: #f0cd85;
+    box-shadow: 0 4px 20px -6px color-mix(in srgb, var(--gold) 55%, transparent);
+    transform: translateY(-1px);
+  }
+  .company {
+    display: flex; align-items: center; gap: 0.7rem;
+    padding: 0.65rem 0.75rem; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg1);
+    margin-bottom: 0.5rem;
+  }
+  .company .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--life); flex: 0 0 auto; }
+  .company .nm { font-weight: 600; font-size: 0.9rem; }
+  .company .tid { font-family: var(--font-mono); font-size: 0.64rem; color: var(--faint); }
+  .company .open { margin-left: auto; font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+  .current-chip {
+    display: inline-block; white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 0.58rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--life); border: 1px solid color-mix(in srgb, var(--life) 35%, transparent);
+    padding: 0.1rem 0.4rem; border-radius: 6px;
+  }
+  .current-chip.kept {
+    color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, transparent);
+  }
+  .keep-form { margin-left: auto; }
+  .keep-btn {
+    font-family: var(--font-mono); font-size: 0.62rem; font-weight: 600;
+    letter-spacing: 0.04em; cursor: pointer; white-space: nowrap;
+    color: var(--sub); background: none;
+    border: 1px solid var(--line2); border-radius: 7px; padding: 0.28rem 0.55rem;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .keep-btn:hover { color: var(--gold); border-color: var(--gold); }
+  .company .open { margin-left: 0.6rem; }
+  .keep-hint {
+    margin-left: auto; font-family: var(--font-mono); font-size: 0.6rem;
+    color: var(--ghost); white-space: nowrap;
+  }
+  .current-chip.owned {
+    color: var(--water); border-color: color-mix(in srgb, var(--water) 40%, transparent);
+  }
+  .col { display: grid; gap: 1.2rem; }
+  .auth-sub { color: var(--sub); font-size: 0.86rem; margin-bottom: 0.2rem; }
+  .auth-btns { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+  .btn-ghost {
+    background: none; color: var(--gold);
+    border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  }
+  .btn-ghost:hover { background: color-mix(in srgb, var(--gold) 12%, transparent); }
+  .account-chip {
+    margin-left: auto; display: flex; align-items: center; gap: 0.6rem;
+  }
+  .account-chip .acct-email {
+    font-family: var(--font-mono); font-size: 0.68rem; color: var(--sub);
+    max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  @media (max-width: 720px) { .account-chip .acct-email { max-width: 140px; } }
+  .meta { color: var(--faint); font-size: 0.78rem; margin-top: 1.1rem; line-height: 1.7; }
+  .meta b { color: var(--sub); }
+  .cap { color: var(--sub); font-size: 0.8rem; margin-top: 0.8rem; }
+  .cap b { color: var(--ink); }
+  ul.what { margin: 0.9rem 0 0 1.1rem; color: var(--sub); font-size: 0.88rem; }
+  ul.what li { margin-bottom: 0.35rem; }
+  ul.what b { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo-row">
+    <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="var(--bg2)"/>
+      <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--life)" stroke-width="1.5"/>
+      <circle cx="16" cy="16" r="3.2" fill="var(--gold)"/>
+    </svg>
+    <span>
+      <span class="nm">AI Organism</span>
+      <span class="st">Public playground</span>
+    </span>
+    {% if user_email %}
+    <form method="post" action="/playground/logout" class="account-chip">
+      <span class="acct-email" title="{{ user_email }}">🔐 {{ user_email }}</span>
+      <button type="submit" class="keep-btn">sign out</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="eyebrow">Found · a living company</div>
+  <h1>Grow your own AI company.</h1>
+  <p class="tagline">
+    Spin up a living organization of AI agents — a CEO, engineers, researchers —
+    that plans, works, reviews itself, and <em>evolves</em>. Watch its heartbeat,
+    chat with the CEO, and read what it ships. Yours to command, right from this browser.
+  </p>
+
+  {% if has_showcase %}
+  <div class="tour-row">
+    <a class="btn btn-ghost" href="/playground/tour">👀 Tour a living company</a>
+    <span class="tour-sub">No signup — browse a real organism that has already
+      lived: shipped work, five generations of evolution, a beating heart.</span>
+  </div>
+  {% endif %}
+
+  {% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+  <div class="grid">
+    <div class="card">
+      <h2>🐣 Found a new company</h2>
+      <form method="post" action="/playground/create">
+        <label for="pg-name">Company name</label>
+        <input id="pg-name" type="text" name="name" maxlength="60" required
+               placeholder="e.g. Sundial Labs">
+        <label for="pg-mission">Mission (optional)</label>
+        <textarea id="pg-mission" name="mission" maxlength="400"
+                  placeholder="What should this company exist to do?"></textarea>
+        <button type="submit" class="btn">Create my company →</button>
+      </form>
+      <div class="cap">{{ active }} / {{ capacity }} companies alive in this playground{% if claimed %} · {{ claimed }} kept{% endif %}</div>
+      <div class="meta">
+        A guided setup walks you through connecting an AI provider — a
+        <b>free Google AI Studio key</b> works great — with a
+        {{ "{:,}".format(budget) }}-token daily budget per company.
+        {% if user_email %}
+        New companies are <b>🔐 locked to your account</b> and kept automatically —
+        your settings, API keys and GitHub connection survive and follow you
+        to any browser.
+        {% else %}
+        Companies dissolve after {{ ttl_hours }} hours unless kept — <b>sign in
+        first</b> and new companies are locked to your account and kept
+        automatically.
+        {% endif %}
+        Connect your own GitHub repo to put the company to real work.
+      </div>
+    </div>
+
+    <div class="col">
+      {% if not user_email %}
+      <div class="card">
+        <h2>🔐 Your account</h2>
+        <p class="auth-sub">
+          Companies hold real secrets once you add API keys or a GitHub
+          token. An account locks them to you — and signing in from any
+          browser brings back everything exactly as you configured it.
+        </p>
+        <form method="post" action="/playground/login">
+          <label for="pg-email">Email</label>
+          <input id="pg-email" type="email" name="email" required maxlength="254"
+                 autocomplete="email" placeholder="you@example.com">
+          <label for="pg-pass">Password</label>
+          <input id="pg-pass" type="password" name="password" required
+                 minlength="8" maxlength="128" autocomplete="current-password"
+                 placeholder="8+ characters">
+          <div class="auth-btns">
+            <button type="submit" class="btn">Sign in</button>
+            <button type="submit" class="btn btn-ghost"
+                    formaction="/playground/signup">Create account</button>
+          </div>
+        </form>
+      </div>
+      {% endif %}
+
+      <div class="card">
+      <h2>🏢 Your companies</h2>
+      {% if mine %}
+        {% for t in mine %}
+        <div class="company">
+          <div class="dot"></div>
+          <div>
+            <div class="nm">{{ t.name }}
+              {% if t.tid == current %}<span class="current-chip">current</span>{% endif %}
+              {% if t.owner %}<span class="current-chip owned">🔐 yours</span>{% endif %}
+              {% if t.claimed %}<span class="current-chip kept">📌 kept</span>{% endif %}
+            </div>
+            <div class="tid">{{ t.tid }}</div>
+          </div>
+          {% if user_email %}
+          <form method="post" action="/playground/claim" class="keep-form">
+            <input type="hidden" name="tid" value="{{ t.tid }}">
+            <input type="hidden" name="keep" value="{{ '0' if t.claimed else '1' }}">
+            <button type="submit" class="keep-btn"
+                    title="{{ 'Release: the company dissolves after the idle timeout again.' if t.claimed else 'Keep: locks this company to your account and it never dissolves.' }}">
+              {{ 'release' if t.claimed else '📌 keep' }}</button>
+          </form>
+          {% else %}
+          <span class="keep-hint" title="Sign in to keep this company and lock it to your account.">sign in to 📌 keep</span>
+          {% endif %}
+          <button type="button" class="keep-btn watch-copy" data-watch="/watch/{{ t.tid }}/{{ t.watch }}"
+                  title="Copy a read-only spectator link — anyone can watch, nobody can steer.">👀 share</button>
+          <a class="open" href="/join/{{ t.tid }}">Open →</a>
+        </div>
+        {% endfor %}
+        <div class="meta">
+          <b>🔐 Yours</b> companies open only for your account — sign in from
+          any browser and they're here. Companies without an account are opened
+          by their <b>/join/&lt;id&gt;</b> link; whoever has the link gets in,
+          so <b>📌 keep</b> anything you care about. <b>👀 Share</b> copies a
+          spectator link: anyone can watch your company live, read-only.</div>
+      {% else %}
+        <p style="color: var(--sub); font-size: 0.9rem;">None yet — found one on the left.</p>
+        <ul class="what">
+          <li><b>Chat</b> with your CEO; it asks clarifying questions</li>
+          <li><b>Direct</b> the org and watch tasks flow on the Work board</li>
+          <li><b>Read</b> real deliverables your agents ship</li>
+          <li><b>Watch</b> vitals, breeding, promotions — live</li>
+        </ul>
+      {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.watch-copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var url = location.origin + btn.dataset.watch;
+      var done = function () {
+        var old = btn.textContent;
+        btn.textContent = '✓ copied';
+        setTimeout(function () { btn.textContent = old; }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done, function () { prompt('Spectator link:', url); });
+      } else {
+        prompt('Spectator link:', url);
+      }
+    });
+  });
+</script>
+</body>
+</html>

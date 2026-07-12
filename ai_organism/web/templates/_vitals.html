@@ -1,0 +1,162 @@
+{# Live organism vital signs. Rendered standalone (htmx polls /vitals.partial). #}
+<div class="vitals-card" style="--vital: {{ vitals_color }};">
+  <div class="vitals-ring-wrap">
+    <svg class="vitals-ring" viewBox="0 0 120 120" width="128" height="128" aria-hidden="true">
+      <circle class="vitals-ring-track" cx="60" cy="60" r="52" />
+      <circle class="vitals-ring-arc" cx="60" cy="60" r="52"
+              stroke-dasharray="{{ ring_circ }}" stroke-dashoffset="{{ ring_dash }}" />
+    </svg>
+    <div class="vitals-ring-center">
+      <div class="vitals-pct">{{ v.vitality }}<span>%</span></div>
+      <div class="vitals-pct-label"><span class="tip" tabindex="0"
+        data-tip="The organism's overall health, 0–100. It rises when agents complete turns and tasks, and falls with failures, blocked work and budget pressure. Think of it as 'how well is my company doing right now?'">vitality</span></div>
+    </div>
+  </div>
+
+  <div class="vitals-main">
+    <div class="vitals-state">
+      <span class="vitals-glyph">{{ vitals_glyph }}</span>
+      <span class="vitals-state-name tip" tabindex="0"
+        data-tip="The organism's current mood. Thriving/Steady: working and healthy. Strained/Feverish: under stress from failures or budget pressure. Resting/Dormant: no recent activity — press Start or send a directive. Awakening: just coming to life.">{{ v.state_label }}</span>
+      <span class="vitals-pulse-tag {{ 'beating' if v.alive else '' }} tip" tabindex="0"
+        data-tip="Its heartbeat: how many agent turns are completing per minute. Flatline means no agent has taken a turn recently — the company is not working right now.">
+        {% if v.alive %}♥ {{ "%.1f"|format(v.pulse_bpm) }}/min · {{ v.pulse_descriptor }}{% else %}♡ flatline{% endif %}
+      </span>
+    </div>
+
+    <div class="vitals-readouts">
+      <div class="vital">
+        <div class="vital-num">{{ "{:,.0f}".format(v.metabolism_tpm) }}</div>
+        <div class="vital-lbl"><span class="tip" tabindex="0"
+          data-tip="How fast the company is burning AI tokens right now — its food intake. Higher means more (or heavier) thinking, and more spend against your budget.">metabolism · tok/min</span></div>
+      </div>
+      <div class="vital">
+        <div class="vital-num" style="color: var(--stain);">gen {{ v.generation }}</div>
+        <div class="vital-lbl"><span class="tip" tabindex="0"
+          data-tip="How many times the company's role playbooks (genomes) have evolved. Each generation keeps what scored well and mutates the rest — see the Evolution page.">evolution depth</span></div>
+      </div>
+      <div class="vital">
+        <div class="vital-num">{{ v.cells }} <span class="vital-sub">/ {{ v.organs }}</span></div>
+        <div class="vital-lbl"><span class="tip" tabindex="0"
+          data-tip="Cells are active agents (your staff); organs are the distinct roles they fill (CEO, engineers, researchers…).">cells / organs</span></div>
+      </div>
+      <div class="vital">
+        <div class="vital-num" {% if v.stress >= 40 %}style="color: var(--blood);"{% endif %}>{{ v.stress }}<span>%</span></div>
+        <div class="vital-lbl"><span class="tip tip-left" tabindex="0"
+          data-tip="Pressure on the organism: failed turns, blocked tasks, agents over budget. Sustained high stress tips the state into Strained or Feverish.">stress load</span></div>
+      </div>
+    </div>
+
+    {% if vitals_spark %}
+    <div class="vitals-spark" title="Vitality over the last {{ vitals_spark.points }} snapshots">
+      <span class="vitals-spark-lbl">vitality trace</span>
+      <svg viewBox="0 0 {{ vitals_spark.w }} {{ vitals_spark.h }}" preserveAspectRatio="none"
+           width="100%" height="44" aria-hidden="true">
+        <defs>
+          <linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--vital)" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="var(--vital)" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="{{ vitals_spark.area }}" fill="url(#sparkfill)" />
+        <polyline points="{{ vitals_spark.line }}" fill="none" stroke="var(--vital)"
+                  stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" />
+        <circle cx="{{ vitals_spark.last_x }}" cy="{{ vitals_spark.last_y }}" r="2.6"
+                fill="var(--vital)" class="vitals-spark-dot" />
+      </svg>
+    </div>
+    {% endif %}
+
+    {% if v.notes %}
+    <div class="vitals-note">{{ v.notes[0] }}</div>
+    {% endif %}
+  </div>
+</div>
+
+<style>
+  .vitals-card {
+    display: flex; align-items: center; gap: 1.6rem; flex-wrap: wrap;
+    padding: 1.3rem 1.5rem;
+    border-radius: var(--radius);
+    border: 1px solid color-mix(in srgb, var(--vital) 26%, var(--line));
+    background:
+      radial-gradient(120% 150% at 0% 0%, color-mix(in srgb, var(--vital) 7%, transparent), transparent 58%),
+      var(--bg2);
+  }
+  .vitals-ring-wrap { position: relative; width: 128px; height: 128px; flex: 0 0 128px; }
+  .vitals-ring { transform: rotate(-90deg); }
+  .vitals-ring-track { fill: none; stroke: var(--bg0); stroke-width: 8; }
+  .vitals-ring-arc {
+    fill: none; stroke: var(--vital); stroke-width: 8; stroke-linecap: round;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--vital) 50%, transparent));
+    animation: ring-sweep 1.1s var(--ease) both;
+  }
+  @keyframes ring-sweep { from { stroke-dashoffset: 327; } }
+  .vitals-ring-center {
+    position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
+  }
+  .vitals-pct {
+    font-family: var(--font-mono); font-size: 1.85rem; font-weight: 500;
+    color: var(--ink); line-height: 1;
+  }
+  .vitals-pct span { font-size: 0.95rem; color: var(--faint); }
+  .vitals-pct-label {
+    font-family: var(--font-mono);
+    font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.18em;
+    color: var(--faint); margin-top: 0.25rem;
+  }
+  .vitals-main { flex: 1 1 340px; min-width: 0; }
+  .vitals-state { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+  .vitals-glyph { font-size: 1.2rem; color: var(--vital); }
+  .vitals-state-name {
+    font-family: var(--font-display); font-style: italic;
+    font-size: 1.7rem; font-weight: 500;
+    color: var(--ink); letter-spacing: 0;
+  }
+  .vitals-pulse-tag {
+    font-size: 0.7rem; font-family: var(--font-mono);
+    color: var(--faint); padding: 0.14rem 0.55rem; border-radius: 999px;
+    border: 1px solid var(--line2);
+  }
+  .vitals-pulse-tag.beating {
+    color: var(--vital);
+    border-color: color-mix(in srgb, var(--vital) 32%, transparent);
+    animation: vital-beat 1.4s ease-in-out infinite;
+  }
+  @keyframes vital-beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+  .vitals-readouts {
+    display: grid; gap: 0; margin-top: 0.95rem;
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    border-top: 1px solid var(--line);
+  }
+  .vital {
+    padding: 0.6rem 0.9rem 0.15rem 0;
+    border-right: 1px solid var(--line);
+    margin-right: 0.9rem;
+  }
+  .vital:last-child { border-right: none; margin-right: 0; }
+  .vital-num {
+    font-family: var(--font-mono); font-size: 1.08rem; font-weight: 500;
+    color: var(--ink);
+  }
+  .vital-num span { color: var(--faint); font-size: 0.8rem; }
+  .vital-num .vital-sub { color: var(--sub); font-size: 0.88rem; }
+  .vital-lbl {
+    font-family: var(--font-mono);
+    font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--faint); margin-top: 0.15rem;
+  }
+  .vitals-spark { margin-top: 0.9rem; }
+  .vitals-spark-lbl {
+    font-family: var(--font-mono);
+    font-size: 0.56rem; text-transform: uppercase; letter-spacing: 0.18em;
+    color: var(--faint); display: block; margin-bottom: 0.2rem;
+  }
+  .vitals-spark svg { display: block; }
+  .vitals-spark-dot { animation: vital-beat 1.4s ease-in-out infinite; }
+  .vitals-note {
+    margin-top: 0.8rem; font-size: 0.78rem; color: var(--sub);
+    padding-left: 0.7rem; border-left: 2px solid color-mix(in srgb, var(--vital) 55%, transparent);
+  }
+</style>

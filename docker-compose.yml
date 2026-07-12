@@ -1,0 +1,83 @@
+# AI Organism production paved-path. One company per stack.
+#
+# Bring your own .env with:
+#   OPENAI_API_KEY              — your LLM key (or configure a provider in Settings)
+#   AI_ORGANISM_DASHBOARD_TOKEN — bearer token the dashboard enforces; Caddy
+#                                 injects it upstream after basic-auth login
+#   DASHBOARD_USER              — browser login user (default: founder)
+#   DASHBOARD_PASSWORD_HASH     — bcrypt hash for the browser login; generate with
+#                                 docker run --rm caddy:2-alpine caddy hash-password --plaintext 'yourpassword'
+
+services:
+  ai-organism-init:
+    # One-shot: create config + DB + a seeded org on first boot of an empty volume.
+    build: .
+    image: ai-organism:1.2.0
+    container_name: ai-organism-init
+    restart: "no"
+    environment:
+      AI_ORGANISM_ROOT: /data
+    volumes:
+      - ai-organism-data:/data
+    entrypoint: ["sh", "-c",
+                 "[ -f /data/data/ai_organism.sqlite ] || (ai-organism init && ai-organism seed)"]
+
+  ai-organism-dashboard:
+    build: .
+    image: ai-organism:1.2.0
+    container_name: ai-organism-dashboard
+    restart: unless-stopped
+    depends_on:
+      ai-organism-init:
+        condition: service_completed_successfully
+    environment:
+      AI_ORGANISM_ROOT: /data
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_ORGANISM_DASHBOARD_TOKEN: ${AI_ORGANISM_DASHBOARD_TOKEN:?set AI_ORGANISM_DASHBOARD_TOKEN in .env}
+    volumes:
+      - ai-organism-data:/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=2).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  ai-organism-scheduler:
+    image: ai-organism:1.2.0
+    container_name: ai-organism-scheduler
+    restart: unless-stopped
+    depends_on:
+      ai-organism-init:
+        condition: service_completed_successfully
+    environment:
+      AI_ORGANISM_ROOT: /data
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ai-organism-data:/data
+    command: ["ai-organism", "run"]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ai-organism-caddy
+    restart: unless-stopped
+    depends_on:
+      - ai-organism-dashboard
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DASHBOARD_USER: ${DASHBOARD_USER:-founder}
+      DASHBOARD_PASSWORD_HASH: ${DASHBOARD_PASSWORD_HASH:?set DASHBOARD_PASSWORD_HASH in .env (caddy hash-password)}
+      AI_ORGANISM_DASHBOARD_TOKEN: ${AI_ORGANISM_DASHBOARD_TOKEN:?set AI_ORGANISM_DASHBOARD_TOKEN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  ai-organism-data:
+  caddy-data:
+  caddy-config:

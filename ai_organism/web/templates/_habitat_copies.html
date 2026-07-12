@@ -1,0 +1,24 @@
+{# Lazy panel: each active agent's working copy of the habitat repo. #}
+{% if not copies %}
+<div class="empty-state"><div class="empty-icon">🧬</div><div>No active agents.</div></div>
+{% else %}
+<table class="data-table">
+  <thead><tr><th>Agent</th><th>Role</th><th>Working copy</th></tr></thead>
+  <tbody>
+  {% for c in copies %}
+  <tr>
+    <td style="font-weight: 600; color: var(--ink);">{{ c.name }}</td>
+    <td><span class="pill pill-role">{{ c.role }}</span></td>
+    <td>
+      {% if c.error %}<span style="color: var(--blood);">{{ c.error }}</span>
+      {% elif c.branch is none %}<span class="muted">no clone yet</span>
+      {% else %}<code>{{ c.branch }}</code>
+        {% if c.dirty > 0 %}<span class="pill pill-warn">{{ c.dirty }} changed file{{ '' if c.dirty == 1 else 's' }}</span>
+        {% else %}<span class="pill pill-ok">clean</span>{% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

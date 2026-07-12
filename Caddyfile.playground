@@ -1,0 +1,27 @@
+# AI Organism PLAYGROUND reverse proxy — a public, multi-tenant demo host.
+#
+# Set PLAYGROUND_DOMAIN in your .env (e.g. play.example.com) and point that
+# hostname's DNS A/AAAA record at this machine; Caddy obtains a TLS
+# certificate automatically.
+#
+# Access model: unlike the single-company Caddyfile, there is NO basic auth
+# and NO injected dashboard bearer token here. Visitors reach the landing
+# page anonymously and each company is protected only by its unguessable
+# /join/<tid> capability URL (see ai_organism/web/playground.py). Setting
+# AI_ORGANISM_DASHBOARD_TOKEN on a playground would lock every visitor out.
+#
+# Tenant guardrails live in the app, not the proxy: per-tenant daily token
+# budgets, web tools and shell tools disabled, a global tenant cap, and a
+# TTL sweep that dissolves expired companies.
+
+{$PLAYGROUND_DOMAIN} {
+	encode zstd gzip
+
+	# Nothing on a public playground should serve operator metrics.
+	@metrics path /metrics
+	handle @metrics {
+		respond "forbidden" 403
+	}
+
+	reverse_proxy ai-organism-playground:8000
+}

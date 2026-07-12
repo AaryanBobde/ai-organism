@@ -1,0 +1,38 @@
+{# The organism's life events, newest first (htmx polls /lifecycle.partial). #}
+{% if events %}
+<ul class="life-feed">
+  {% for e in events %}
+  <li class="life-item life-{{ e.kind }}">
+    <span class="life-icon">{{ e.icon }}</span>
+    <span class="life-text">{{ e.text }}</span>
+    <span class="life-ts mono" title="{{ e.ts }}">{{ e.ts[11:19] }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">🌱</div>
+  No life events yet — start the organism and watch it grow.
+</div>
+{% endif %}
+
+<style>
+  .life-feed { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+  .life-item {
+    display: flex; align-items: center; gap: 0.7rem;
+    padding: 0.45rem 0.7rem; border-radius: 8px;
+    border-left: 2px solid var(--line);
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .life-item:hover { background: var(--bg3); }
+  .life-icon { font-size: 0.95rem; width: 1.4rem; text-align: center; flex: 0 0 auto; }
+  .life-text { flex: 1 1 auto; color: var(--ink); font-size: 0.84rem; }
+  .life-ts { flex: 0 0 auto; color: var(--faint); font-size: 0.68rem; }
+  /* Accent the left edge by event type. */
+  .life-born    { border-left-color: var(--life); }
+  .life-evolved { border-left-color: var(--stain); }
+  .life-promoted{ border-left-color: var(--gold); }
+  .life-fired, .life-demoted { border-left-color: var(--blood); }
+  .life-vacancy { border-left-color: var(--gold); }
+  .life-woke, .life-rested { border-left-color: var(--line2); }
+</style>

@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+{% block title %}Organism — living view{% endblock %}
+{% block nav_organism %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Observe · under the lens</div>
+  <h1>The Organism</h1>
+  <p>A living view of your company — cells pulse as they think, messages flow between them, and the colony grows and evolves before your eyes.</p>
+</div>
+
+<div class="glass-panel animate-in" style="padding: 0; overflow: hidden; position: relative;">
+  <div class="org-legend">
+    <span class="lg"><i class="dot good"></i>healthy</span>
+    <span class="lg"><i class="dot fair"></i>at risk</span>
+    <span class="lg"><i class="dot poor"></i>struggling</span>
+    <span class="lg"><i class="dot unknown"></i>unrated</span>
+    <span class="lg sep"></span>
+    <span class="lg"><i class="dot pulse-dot"></i>thinking now</span>
+    <span class="lg flow-legend"><i class="line directive"></i>directive</span>
+    <span class="lg flow-legend"><i class="line escalation"></i>escalation</span>
+    <span class="lg flow-legend"><i class="line review"></i>review</span>
+  </div>
+  <canvas id="organism-canvas" style="display:block; width:100%; height:72vh; min-height:460px;"></canvas>
+  <div id="organism-empty" class="empty-state" style="position:absolute; inset:0; display:none; place-content:center;">
+    <div>
+      <div class="empty-icon">🌱</div>
+      No cells yet. Run <code>ai-organism seed</code> to populate the organism, then start it.
+    </div>
+  </div>
+</div>
+
+<style>
+  .org-legend {
+    position: absolute; top: 0.75rem; left: 0.9rem; z-index: 3;
+    display: flex; gap: 0.8rem; flex-wrap: wrap; align-items: center;
+    font-family: var(--font-mono);
+    font-size: 0.62rem; color: var(--sub);
+    background: color-mix(in srgb, var(--bg1) 82%, transparent);
+    backdrop-filter: blur(8px);
+    padding: 0.4rem 0.75rem; border-radius: 999px; border: 1px solid var(--line);
+  }
+  .org-legend .lg { display: inline-flex; align-items: center; gap: 0.32rem; }
+  .org-legend .sep { width: 1px; height: 12px; background: var(--line2); }
+  .org-legend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .org-legend .dot.good { background: #8fd07c; }
+  .org-legend .dot.fair { background: #e5b95e; }
+  .org-legend .dot.poor { background: #e5847a; }
+  .org-legend .dot.unknown { background: #5d6b58; }
+  .org-legend .dot.pulse-dot { background: #edf1e5; box-shadow: 0 0 6px #edf1e5; }
+  .org-legend .line { width: 14px; height: 2px; border-radius: 2px; display: inline-block; }
+  .org-legend .line.directive { background: #93b8c9; }
+  .org-legend .line.escalation { background: #e5847a; }
+  .org-legend .line.review { background: #bda7e0; }
+  @media (max-width: 680px) { .org-legend .flow-legend { display: none; } }
+</style>
+
+<script>
+(function () {
+  "use strict";
+  const canvas = document.getElementById("organism-canvas");
+  const empty = document.getElementById("organism-empty");
+  const ctx = canvas.getContext("2d");
+
+  const HEALTH = {
+    good:    "#8fd07c",
+    fair:    "#e5b95e",
+    poor:    "#e5847a",
+    unknown: "#5d6b58",
+    founder: "#f0d296",
+  };
+  const FLOW = {
+    directive:  "#93b8c9",
+    escalation: "#e5847a",
+    review:     "#bda7e0",
+    report:     "#8fd07c",
+    message:    "#8a9784",
+  };
+
+  let W = 0, H = 0, DPR = Math.max(1, window.devicePixelRatio || 1);
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+
+  // --- simulation state ---
+  const nodes = new Map();   // id -> {id,name,role,rank,health,generation,fitness,pulse, x,y,vx,vy, born, dying}
+  let edges = [];            // {source,target}
+  const particles = [];      // {a,b,t,speed,color}
+  let founderId = "__founder__";
+  let maxRank = 1;
+  let lastFlowId = 0;
+  let firstLoad = true;
+
+  function rnd(s) { return (Math.random() - 0.5) * s; }
+
+  function ensureNode(n) {
+    let node = nodes.get(n.id);
+    if (!node) {
+      node = {
+        x: W / 2 + rnd(180), y: H / 2 + rnd(120),
+        vx: 0, vy: 0, born: performance.now(), dying: 0,
+      };
+      nodes.set(n.id, node);
+    }
+    Object.assign(node, {
+      id: n.id, name: n.name, role: n.role, rank: n.rank,
+      health: n.health, generation: n.generation, fitness: n.fitness,
+      pulse: !!n.pulse, kind: n.kind,
+    });
+    node.seen = true;
+    return node;
+  }
+
+  function applyGraph(g) {
+    const wasFirst = firstLoad;
+    founderId = g.founder_id || founderId;
+    maxRank = 1;
+    nodes.forEach(n => { n.seen = false; });
+    (g.nodes || []).forEach(n => {
+      const node = ensureNode(n);
+      if (typeof node.rank === "number") maxRank = Math.max(maxRank, node.rank);
+    });
+    // Mark vanished nodes as dying (death animation), then drop them.
+    nodes.forEach((n, id) => {
+      if (!n.seen && !n.dying) n.dying = performance.now();
+    });
+    edges = (g.edges || []).filter(e => nodes.has(e.source) && nodes.has(e.target));
+
+    // Spawn particles for message flows we haven't seen yet.
+    (g.flows || []).forEach(f => {
+      if (f.id <= lastFlowId) return;
+      const a = nodes.get(f.source), b = nodes.get(f.target);
+      if (a && b && !firstLoad) {
+        particles.push({ a, b, t: 0, speed: 0.32 + Math.random() * 0.16,
+                         color: FLOW[f.kind] || FLOW.message });
+      }
+    });
+    const maxId = (g.flows || []).reduce((m, f) => Math.max(m, f.id), lastFlowId);
+    lastFlowId = maxId;
+    firstLoad = false;
+
+    const count = (g.nodes || []).length;
+    empty.style.display = count ? "none" : "grid";
+
+    // Pre-settle the layout synchronously on first paint so the colony opens
+    // already spread out, rather than collapsing in from a central cluster.
+    if (wasFirst && count) { for (let k = 0; k < 260; k++) step(); }
+  }
+
+  // --- physics ---
+  function radiusOf(n) {
+    if (n.kind === "founder") return 21;
+    const r = 19 - (n.rank || 0) * 1.4;
+    return Math.max(12, Math.min(19, r));
+  }
+  function step() {
+    const cx = W / 2, cy = H / 2;
+    const arr = [...nodes.values()];
+    // Repulsion (O(n^2), fine for small colonies).
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        const a = arr[i], b = arr[j];
+        let dx = a.x - b.x, dy = a.y - b.y;
+        let d2 = dx * dx + dy * dy || 0.01;
+        let d = Math.sqrt(d2);
+        const rep = 11000 / d2;
+        const ux = dx / d, uy = dy / d;
+        a.vx += ux * rep; a.vy += uy * rep;
+        b.vx -= ux * rep; b.vy -= uy * rep;
+      }
+    }
+    // Springs along reporting edges.
+    edges.forEach(e => {
+      const a = nodes.get(e.source), b = nodes.get(e.target);
+      if (!a || !b) return;
+      let dx = b.x - a.x, dy = b.y - a.y;
+      let d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+      const L = 132;
+      const f = (d - L) * 0.011;
+      const ux = dx / d, uy = dy / d;
+      a.vx += ux * f; a.vy += uy * f;
+      b.vx -= ux * f; b.vy -= uy * f;
+    });
+    // Centering + rank-based vertical layering (reads as a hierarchy).
+    const top = 70, band = (H - 150) / (maxRank + 1);
+    arr.forEach(n => {
+      n.vx += (cx - n.x) * 0.004;
+      const targetY = (n.kind === "founder") ? top : top + (n.rank || 1) * band;
+      n.vy += (targetY - n.y) * 0.02;
+      if (n.kind === "founder") { n.vx += (cx - n.x) * 0.05; }
+      n.vx *= 0.86; n.vy *= 0.86;
+      n.x += n.vx; n.y += n.vy;
+      const pad = 28;
+      n.x = Math.max(pad, Math.min(W - pad, n.x));
+      n.y = Math.max(pad, Math.min(H - pad, n.y));
+    });
+    // Drop fully-dead nodes after the fade.
+    nodes.forEach((n, id) => {
+      if (n.dying && performance.now() - n.dying > 900) nodes.delete(id);
+    });
+  }
+
+  // --- render ---
+  function draw(now) {
+    ctx.clearRect(0, 0, W, H);
+
+    // edges
+    ctx.lineWidth = 1;
+    edges.forEach(e => {
+      const a = nodes.get(e.source), b = nodes.get(e.target);
+      if (!a || !b) return;
+      const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      grad.addColorStop(0, "rgba(143,208,124,0.05)");
+      grad.addColorStop(1, "rgba(143,208,124,0.16)");
+      ctx.strokeStyle = grad;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    });
+
+    // particles (message flows)
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.t += p.speed * 0.016;
+      if (p.t >= 1 || !nodes.has(p.a.id) || !nodes.has(p.b.id)) { particles.splice(i, 1); continue; }
+      const te = p.t < 0.5 ? 2 * p.t * p.t : -1 + (4 - 2 * p.t) * p.t; // easeInOut
+      const x = p.a.x + (p.b.x - p.a.x) * te;
+      const y = p.a.y + (p.b.y - p.a.y) * te;
+      ctx.save();
+      ctx.shadowColor = p.color; ctx.shadowBlur = 12;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(x, y, 3.1, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // nodes
+    nodes.forEach(n => {
+      const color = HEALTH[n.health] || HEALTH.unknown;
+      let r = radiusOf(n);
+      // birth grow-in / death fade-out
+      let alpha = 1;
+      const age = now - n.born;
+      if (age < 600) r *= Math.min(1, age / 600);
+      if (n.dying) alpha = Math.max(0, 1 - (now - n.dying) / 900);
+      ctx.globalAlpha = alpha;
+
+      // pulse halo when the cell is thinking
+      if (n.pulse && !n.dying) {
+        const ph = (Math.sin(now / 620 + n.x) + 1) / 2;
+        ctx.save();
+        ctx.shadowColor = color; ctx.shadowBlur = 22 + ph * 14;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha * (0.35 + ph * 0.4);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 6 + ph * 6, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        ctx.globalAlpha = alpha;
+      }
+
+      // cell body — bright core fading to the health colour, with a glow
+      ctx.save();
+      ctx.shadowColor = color; ctx.shadowBlur = n.kind === "founder" ? 28 : 18;
+      const g = ctx.createRadialGradient(n.x - r * 0.32, n.y - r * 0.32, r * 0.15, n.x, n.y, r);
+      g.addColorStop(0, lighten(color, 0.55));
+      g.addColorStop(0.55, color);
+      g.addColorStop(1, shade(color));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+
+      // founder ring — the founder's seal
+      if (n.kind === "founder") {
+        ctx.strokeStyle = "rgba(229,185,94,0.6)"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      // label
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.fillStyle = "#c9d3c0";
+      ctx.font = "600 11px 'Instrument Sans', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(n.name || n.id, n.x, n.y + r + 13);
+      if (typeof n.generation === "number") {
+        ctx.fillStyle = "#8a9784";
+        ctx.font = "500 9px 'Spline Sans Mono', monospace";
+        ctx.fillText("gen " + n.generation, n.x, n.y + r + 24);
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function shade(hex) {
+    // darken a #rrggbb by ~40% for the radial body gradient edge
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.round(((n >> 16) & 255) * 0.6);
+    const g = Math.round(((n >> 8) & 255) * 0.6);
+    const b = Math.round((n & 255) * 0.6);
+    return `rgb(${r},${g},${b})`;
+  }
+  function lighten(hex, amt) {
+    // mix a #rrggbb toward white by `amt` (0..1) for a luminous core
+    const n = parseInt(hex.slice(1), 16);
+    const mix = (ch) => Math.round(ch + (255 - ch) * amt);
+    return `rgb(${mix((n >> 16) & 255)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+  }
+
+  function frame(now) {
+    step();
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch("/api/v1/organism", { cache: "no-store" });
+      if (res.ok) applyGraph(await res.json());
+    } catch (e) { /* keep last good state */ }
+  }
+
+  resize();
+  poll();
+  setInterval(poll, 4500);
+  requestAnimationFrame(frame);
+})();
+</script>
+{% endblock %}

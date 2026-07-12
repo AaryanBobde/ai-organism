@@ -1,0 +1,24 @@
+role: engineer
+rank: 5
+system_prompt_template: prompts/base.j2
+authority:
+  can_assign_to:
+  - intern
+  can_review:
+  - intern
+  budget_tokens_per_day: 150000
+tools:
+- memory.*
+- message.*
+- task.*
+- review.*
+- fs.*
+- shell.exec
+- web.*
+- repo.*
+- pr.*
+- habitat.*
+kpis:
+- outcomes
+- peer_review
+- manager_review

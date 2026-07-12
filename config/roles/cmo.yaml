@@ -1,0 +1,24 @@
+role: cmo
+rank: 3
+system_prompt_template: prompts/base.j2
+description: Owns marketing and growth.
+authority:
+  can_assign_to:
+  - marketer
+  can_review:
+  - marketer
+  can_propose_promotion: true
+  budget_tokens_per_day: 200000
+tools:
+- memory.*
+- message.*
+- task.*
+- review.*
+- founder.escalate
+- role.propose
+- founder.reply
+- web.*
+kpis:
+- outcomes
+- manager_review
+- reports_growth

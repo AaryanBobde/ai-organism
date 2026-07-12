@@ -1,0 +1,67 @@
+# AI Organism PLAYGROUND paved-path: a public multi-tenant demo.
+#
+# Visitors found their own AI Organism company from the browser — no CLI
+# needed. Tenants start unconfigured; the dashboard's guided setup walks
+# each founder through connecting their own provider key (free Google AI
+# Studio keys work great). Your own keys are never involved.
+#
+#   docker compose -f docker-compose.playground.yml up -d --build
+#
+# Bring your own .env with:
+#   PLAYGROUND_DOMAIN        — hostname Caddy serves, e.g. play.example.com
+# Optional knobs:
+#   PLAYGROUND_MAX_TENANTS   — simultaneous companies cap    (default 50)
+#   PLAYGROUND_TTL_HOURS     — company lifetime before sweep (default 48)
+#   PLAYGROUND_TOKEN_BUDGET  — per-tenant daily token budget (default 25000)
+#
+# Do NOT set AI_ORGANISM_DASHBOARD_TOKEN on this stack: the playground's
+# access model is the unguessable /join/<tid> link; a token would gate every
+# visitor out. For a private single-company deployment use docker-compose.yml.
+#
+# Every tenant's config, SQLite database and saved API keys live under the
+# `playground-data` volume (tenants/<tid>/) — back that volume up if you
+# promised visitors persistence beyond the TTL.
+
+services:
+  ai-organism-playground:
+    build: .
+    image: ai-organism:1.2.0
+    container_name: ai-organism-playground
+    restart: unless-stopped
+    volumes:
+      - playground-data:/data
+    expose:
+      - "8000"
+    command: ["ai-organism", "playground",
+              "--host", "0.0.0.0", "--port", "8000", "--allow-remote",
+              "--root", "/data",
+              "--max-tenants", "${PLAYGROUND_MAX_TENANTS:-50}",
+              "--ttl-hours", "${PLAYGROUND_TTL_HOURS:-48}",
+              "--token-budget", "${PLAYGROUND_TOKEN_BUDGET:-25000}"]
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/playground/healthz',timeout=2).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ai-organism-playground-caddy
+    restart: unless-stopped
+    depends_on:
+      - ai-organism-playground
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PLAYGROUND_DOMAIN: ${PLAYGROUND_DOMAIN:?set PLAYGROUND_DOMAIN in .env (e.g. play.example.com)}
+    volumes:
+      - ./Caddyfile.playground:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  playground-data:
+  caddy-data:
+  caddy-config:

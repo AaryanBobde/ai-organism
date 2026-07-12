@@ -1,0 +1,49 @@
+# AI Organism reverse proxy.
+# Replace `ai_organism.example.com` with your domain. Caddy will obtain a TLS cert automatically.
+#
+# Login model: the browser signs in with HTTP basic auth (DASHBOARD_USER /
+# DASHBOARD_PASSWORD_HASH); Caddy then injects the dashboard bearer token
+# (AI_ORGANISM_DASHBOARD_TOKEN) upstream, which the app enforces on every
+# route. Generate the password hash with:
+#   docker run --rm caddy:2-alpine caddy hash-password --plaintext 'yourpassword'
+#
+# `/healthz` stays open (liveness only); `/metrics` is limited to private
+# ranges — adjust the matcher as needed.
+
+ai_organism.example.com {
+    encode zstd gzip
+
+    # Liveness probe — no auth, discloses nothing but "the DB answers".
+    @healthz path /healthz
+    handle @healthz {
+        reverse_proxy ai-organism-dashboard:8000
+    }
+
+    # Block /metrics from the public internet by default; allow only private ranges.
+    @metrics path /metrics
+    handle @metrics {
+        @private remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
+        handle @private {
+            reverse_proxy ai-organism-dashboard:8000 {
+                header_up Authorization "Bearer {$AI_ORGANISM_DASHBOARD_TOKEN}"
+            }
+        }
+        respond "forbidden" 403
+    }
+
+    # Federation peers authenticate with their own bearer/HMAC — pass through
+    # untouched (the app must see the peer's Authorization header, not ours).
+    @federation path /api/v1/federation/*
+    handle @federation {
+        reverse_proxy ai-organism-dashboard:8000
+    }
+
+    handle {
+        basic_auth {
+            {$DASHBOARD_USER} {$DASHBOARD_PASSWORD_HASH}
+        }
+        reverse_proxy ai-organism-dashboard:8000 {
+            header_up Authorization "Bearer {$AI_ORGANISM_DASHBOARD_TOKEN}"
+        }
+    }
+}

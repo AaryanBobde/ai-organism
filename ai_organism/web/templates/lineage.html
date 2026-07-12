@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Lineage — genome phylogeny{% endblock %}
+{% block nav_lineage %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Evolve · phylogeny</div>
+  <h1>Lineage</h1>
+  <p>The organism's family tree — every genome bred from the fittest of the generation above it.</p>
+</div>
+
+{% if svg %}
+<div class="glass-panel animate-in" style="animation-delay: 0.12s; overflow-x: auto;">
+  <div class="lineage-legend">
+    <span class="lg"><i class="dot good"></i>fit</span>
+    <span class="lg"><i class="dot fair"></i>middling</span>
+    <span class="lg"><i class="dot poor"></i>weak</span>
+    <span class="lg"><i class="dot unknown"></i>unrated</span>
+  </div>
+  <svg class="lineage-svg" viewBox="0 0 {{ svg.w }} {{ svg.h }}" width="100%"
+       preserveAspectRatio="xMidYMin meet" style="min-width: 680px;">
+    <!-- generation row guides + labels -->
+    {% for r in svg.rows %}
+    <line class="gen-guide" x1="0" x2="{{ svg.w }}" y1="{{ r.y }}" y2="{{ r.y }}" />
+    <text class="gen-label" x="6" y="{{ r.y - 10 }}">generation {{ r.g }}</text>
+    {% endfor %}
+    <!-- ancestry edges (draw in) -->
+    {% for e in svg.edges %}
+    <path class="lin-edge edge-{{ e.kind }}" d="{{ e.d }}"
+          style="animation-delay: {{ e.delay }}s;" />
+    {% endfor %}
+    <!-- genome cells -->
+    {% for n in svg.nodes %}
+    <g class="lin-node" style="animation-delay: {{ n.delay }}s; transform-origin: {{ n.x }}px {{ n.y }}px;">
+      <circle class="lin-dot health-{{ n.health }}" cx="{{ n.x }}" cy="{{ n.y }}"
+              r="{{ 13 if n.status == 'active' else 9 }}">
+        <title>#{{ n.id }} · {{ n.role }} · gen {{ n.generation }}{% if n.fitness is not none %} · fitness {{ "%.0f"|format(n.fitness * 100) }}%{% endif %} · {{ n.status }}</title>
+      </circle>
+      <text class="lin-role" x="{{ n.x }}" y="{{ n.y + 1 }}">{{ n.role[:3] }}</text>
+      {% if n.fitness is not none %}
+      <text class="lin-fit" x="{{ n.x }}" y="{{ n.y + 26 }}">{{ "%.0f"|format(n.fitness * 100) }}%</text>
+      {% endif %}
+    </g>
+    {% endfor %}
+  </svg>
+</div>
+<p class="muted animate-in" style="animation-delay: 0.3s; font-size: 0.78rem; margin-top: 0.75rem;">
+  {{ ph.total }} genome(s) across {{ ph.generations | length }} generation(s).
+  Larger nodes are <strong>active</strong>; smaller are retired ancestors. Lines trace crossover parentage.
+</p>
+{% else %}
+<div class="glass-panel animate-in" style="animation-delay: 0.12s;">
+  <div class="empty-state">
+    <div class="empty-icon">🌳</div>
+    No lineage yet. As the organism breeds new genomes across generations, its
+    family tree grows here — run it, hold review periods, and fill vacancies.
+  </div>
+</div>
+{% endif %}
+
+<style>
+  .lineage-legend {
+    display: flex; gap: 0.9rem; margin-bottom: 0.5rem;
+    font-family: var(--font-mono); font-size: 0.64rem;
+    color: var(--sub);
+  }
+  .lineage-legend .lg { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .lineage-legend .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .lineage-legend .dot.good { background: #8fd07c; }
+  .lineage-legend .dot.fair { background: #e5b95e; }
+  .lineage-legend .dot.poor { background: #e5847a; }
+  .lineage-legend .dot.unknown { background: #5d6b58; }
+
+  .lineage-svg { display: block; }
+  .gen-guide { stroke: rgba(237,241,229,0.05); stroke-width: 1; stroke-dasharray: 3 6; }
+  .gen-label {
+    fill: #6d7c68; font-size: 10px; font-family: 'Spline Sans Mono', monospace;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+
+  /* edges draw themselves in */
+  .lin-edge {
+    fill: none; stroke-width: 1.6; stroke-linecap: round;
+    stroke-dasharray: 240; stroke-dashoffset: 240;
+    animation: lin-draw 1.3s var(--ease) forwards;
+  }
+  .edge-crossover_a { stroke: rgba(189,167,224,0.5); }
+  .edge-crossover_b { stroke: rgba(147,184,201,0.45); }
+  @keyframes lin-draw { to { stroke-dashoffset: 0; } }
+
+  /* nodes fade + scale in */
+  .lin-node {
+    opacity: 0; transform: scale(0.4);
+    animation: lin-pop 0.9s var(--ease) forwards;
+  }
+  @keyframes lin-pop { to { opacity: 1; transform: scale(1); } }
+  .lin-node:hover .lin-dot { filter: brightness(1.25); }
+  .lin-dot { transition: filter 0.4s ease; }
+  .lin-dot.health-good    { fill: #8fd07c; }
+  .lin-dot.health-fair    { fill: #e5b95e; }
+  .lin-dot.health-poor    { fill: #e5847a; }
+  .lin-dot.health-unknown { fill: #5d6b58; }
+  .lin-role {
+    fill: #0f140f; font-size: 9px; font-weight: 700; text-anchor: middle;
+    dominant-baseline: middle; font-family: 'Instrument Sans', sans-serif; pointer-events: none;
+  }
+  .lin-fit {
+    fill: #8a9784; font-size: 9px; text-anchor: middle;
+    font-family: 'Spline Sans Mono', monospace;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lin-edge { stroke-dashoffset: 0; animation: none; }
+    .lin-node { opacity: 1; transform: none; animation: none; }
+  }
+</style>
+{% endblock %}

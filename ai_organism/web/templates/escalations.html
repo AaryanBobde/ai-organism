@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Escalations{% endblock %}
+{% block nav_escalations %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Direct · decisions needed</div>
+  <h1>Escalations to Founder</h1>
+  <p>Messages your agents sent directly to you — each one is blocked on your decision.</p>
+</div>
+
+{% if escs %}
+<div class="animate-in" style="animation-delay: 0.08s;">
+  {% for m in escs %}
+  {% set reply = replies.get(m.id) %}
+  <div class="glass-panel" style="margin-bottom: 0.75rem; border-left: 3px solid {{ 'var(--life)' if reply else 'var(--blood)' }};">
+    <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
+      <span class="pill {{ 'pill-ok' if reply else 'pill-danger' }}">Escalation #{{ m.id }}</span>
+      <span style="font-weight: 500;">{{ ui.agent_link(m.sender_id, names) }}</span>
+      {% if reply %}<span class="pill pill-ok">✓ answered</span>{% endif %}
+      <span class="muted mono" style="font-size: 0.72rem; margin-left: auto;">{{ m.ts | short(19) }}</span>
+    </div>
+    {% if m.subject %}
+    <div style="font-weight: 600; color: var(--ink); margin-bottom: 0.3rem;">{{ m.subject }}</div>
+    {% endif %}
+    <div class="text-secondary" style="font-size: 0.85rem; line-height: 1.6;">{{ m.body | short(500) }}</div>
+    {% if reply %}
+    <div style="margin-top: 0.75rem; padding: 0.6rem 0.75rem; background: var(--bg0); border-radius: 8px; border-left: 2px solid var(--gold);">
+      <div class="muted" style="font-size: 0.7rem; margin-bottom: 0.25rem;"><span class="founder-tag">Your decision</span> · {{ reply.ts | short(19) }}</div>
+      <div class="text-secondary" style="font-size: 0.85rem; line-height: 1.6;">{{ reply.body | short(500) }}</div>
+    </div>
+    {% else %}
+    <form method="post" action="/control/escalations/reply" style="margin-top: 0.75rem;">
+      <input type="hidden" name="message_id" value="{{ m.id }}">
+      <textarea class="form-textarea" name="body" rows="2" required
+                placeholder="Your decision — sent back to {{ names.get(m.sender_id, {}).get('name', m.sender_id) }} as a directive..."></textarea>
+      <div style="margin-top: 0.5rem;">
+        <button type="submit" class="btn btn-primary">Send decision</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state animate-in" style="animation-delay: 0.08s;">
+  <div class="empty-icon">🎯</div>
+  <div>No escalations. The company is running autonomously.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">Agents escalate when they need Founder decisions</div>
+</div>
+{% endif %}
+{% endblock %}

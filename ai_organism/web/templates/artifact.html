@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}{{ a.name }}{% endblock %}
+{% block nav_deliverables %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow"><a href="/deliverables" style="color: inherit;">Deliverables</a> · file</div>
+  <h1 class="mono" style="font-size: 1.25rem;">{{ a.name }}</h1>
+  <p>
+    from <a href="/task/{{ a.task_id }}">{{ task_title | short(70) }}</a>
+    · by {{ ui.agent_link(a.agent_id, names) }}
+    · {{ a.size_bytes | filesizeformat }}
+    {% if a.content_type %} · <code class="mono">{{ a.content_type }}</code>{% endif %}
+    · {{ a.created_ts | short(19) }}
+  </p>
+</div>
+
+<div class="controls-row animate-in stagger-1" style="margin-bottom: 1rem;">
+  <a class="btn btn-primary" href="/artifact/{{ a.id }}/download">⬇ Download</a>
+  <a class="btn" href="/deliverables">← All deliverables</a>
+</div>
+
+{% if content is not none %}
+<pre class="animate-in stagger-2">{{ content }}</pre>
+{% if truncated %}
+<p class="muted animate-in stagger-3" style="margin-top: 0.5rem;">Preview truncated — download for the full file.</p>
+{% endif %}
+{% else %}
+<div class="callout info animate-in stagger-2">
+  <div class="callout-icon">📄</div>
+  <div class="callout-body">
+    <div class="callout-title">Binary file</div>
+    <div class="callout-text">This file type isn't previewable in the browser — use Download.</div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

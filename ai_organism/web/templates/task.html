@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Task · {{ t.title | short(40) }}{% endblock %}
+{% block nav_tasks %}class="active"{% endblock %}
+{% block body %}
+{% set status_pill = {'open': 'pill-role', 'in_progress': 'pill-warn', 'done': 'pill-ok', 'abandoned': 'pill-danger'} %}
+<div class="page-header animate-in">
+  <div class="eyebrow"><a href="/tasks" style="color: inherit;">Work</a> · task</div>
+  <h1 style="font-size: 1.55rem;">{{ t.title }}</h1>
+  <p style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+    <span class="pill {{ status_pill.get(t.status, 'pill-rank') }}">{{ t.status.replace('_', ' ') }}</span>
+    <code class="mono muted">{{ t.id }}</code>
+    {% if parent %}<span>· part of <a href="/task/{{ parent.id }}">{{ parent.title | short(60) }}</a></span>{% endif %}
+  </p>
+</div>
+
+<div class="glass-panel animate-in stagger-1" style="margin-bottom: 1rem;">
+  {% if t.description %}
+  <pre style="margin-bottom: 1rem;">{{ t.description }}</pre>
+  {% endif %}
+  <table class="data-table">
+    <tr><th style="width: 160px;">Owner</th><td>{{ ui.agent_link(t.owner_id, names) }}</td></tr>
+    <tr><th>Created by</th><td>{{ ui.agent_link(t.creator_id, names) }} · {{ t.created_ts | short(19) }}</td></tr>
+    <tr><th>Last update</th><td>{{ t.updated_ts | short(19) }}</td></tr>
+    <tr><th>Priority</th><td>{{ t.priority }}</td></tr>
+    {% if t.deadline_ts %}<tr><th>Deadline</th><td>{{ t.deadline_ts | short(19) }}</td></tr>{% endif %}
+    {% if t.verify_cmd %}<tr><th>Verifier</th><td><code>{{ t.verify_cmd }}</code></td></tr>{% endif %}
+    {% if t.evidence_uri %}<tr><th>Evidence</th><td><code>{{ t.evidence_uri }}</code></td></tr>{% endif %}
+    {% if t.eval_score is not none %}
+    <tr><th>Outcome score</th><td>
+      {% if t.evaluator_id == 'verifier:auto' %}
+        <span class="pill pill-ok">✓ {{ '%.2f' | format(t.eval_score) }} · machine-verified</span>
+      {% else %}
+        <span class="pill pill-rank">★ {{ '%.2f' | format(t.eval_score) }} · evaluated by {{ ui.agent_name(t.evaluator_id, names) }}</span>
+      {% endif %}
+    </td></tr>
+    {% endif %}
+  </table>
+</div>
+
+<div class="section-title animate-in stagger-2">
+  <h2>Deliverables</h2>
+  {% if artifacts %}
+  <span class="hint">frozen at closure — workspace edits after the fact don't change them</span>
+  <span style="margin-left: auto;"><a class="btn" href="/api/v1/tasks/{{ t.id }}/artifacts.zip">⬇ Download all (.zip)</a></span>
+  {% endif %}
+</div>
+{% if artifacts %}
+<div class="animate-in stagger-2">
+  <table class="data-table">
+    <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Attached</th><th></th></tr></thead>
+    <tbody>
+    {% for a in artifacts %}
+    <tr>
+      <td><a href="/artifact/{{ a.id }}">{{ a.name }}</a></td>
+      <td><code>{{ a.content_type or '—' }}</code></td>
+      <td>{{ a.size_bytes | filesizeformat }}</td>
+      <td>{{ a.created_ts | short(19) }}</td>
+      <td><a href="/artifact/{{ a.id }}/download">⬇ download</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state animate-in stagger-2">
+  <div class="empty-icon">📦</div>
+  <div>No deliverables attached to this task.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">Agents attach files by closing with <code>artifacts=&lt;workspace paths&gt;</code></div>
+</div>
+{% endif %}
+
+{% if children %}
+<h2 class="animate-in stagger-3">Subtasks</h2>
+<div class="animate-in stagger-3">
+  <table class="data-table">
+    <thead><tr><th>Task</th><th>Status</th><th>Owner</th><th>Score</th></tr></thead>
+    <tbody>
+    {% for k in children %}
+    <tr>
+      <td><a href="/task/{{ k.id }}">{{ k.title | short(80) }}</a></td>
+      <td><span class="pill {{ status_pill.get(k.status, 'pill-rank') }}">{{ k.status.replace('_', ' ') }}</span></td>
+      <td>{{ ui.agent_name(k.owner_id, names) }}</td>
+      <td>{% if k.eval_score is not none %}{{ '%.2f' | format(k.eval_score) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

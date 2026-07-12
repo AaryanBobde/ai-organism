@@ -1,0 +1,51 @@
+{# Lazy panel: open PRs + CI verdicts (GitHub API). #}
+{% if error %}
+<div class="empty-state"><div class="empty-icon">⚠️</div><div>{{ error }}</div></div>
+{% elif not prs %}
+<div class="empty-state">
+  <div class="empty-icon">⎇</div>
+  <div>No open pull requests.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">
+    Run <code>ai-organism maintain</code> to turn open issues into worked branches and PRs.
+  </div>
+</div>
+{% else %}
+<table class="data-table">
+  <thead><tr><th>#</th><th>Title</th><th>Branch</th><th>CI</th><th></th></tr></thead>
+  <tbody>
+  {% for pr in prs %}
+  <tr>
+    <td class="mono">#{{ pr.number }}</td>
+    <td>{{ pr.title | short(70) }}{% if pr.draft %} <span class="pill">draft</span>{% endif %}</td>
+    <td><code>{{ pr.head }}</code></td>
+    <td>
+      {% set st = pr.checks.state %}
+      {% if st == 'success' %}<span class="pill pill-ok" title="{{ pr.checks.detail }}">✓ green</span>
+      {% elif st == 'failure' %}<span class="pill pill-danger" title="{{ pr.checks.detail }}">✗ failing</span>
+      {% elif st == 'pending' %}<span class="pill pill-warn" title="{{ pr.checks.detail }}">◌ running</span>
+      {% elif st == 'none' %}<span class="pill" title="no CI configured on this repo">no CI</span>
+      {% else %}<span class="pill pill-warn" title="{{ pr.checks.detail }}">?</span>{% endif %}
+      {% if st == 'failure' and max_fix %}
+        {% if pr.fix_open %}<span class="pill pill-warn" title="a repair task is open — the round-trip is working on it">⟳ repairing</span>
+        {% elif pr.fix_attempts >= max_fix %}<span class="pill pill-danger" title="all {{ max_fix }} bounded repair attempts used — this PR now waits for you">{{ pr.fix_attempts }}/{{ max_fix }} attempts — needs you</span>
+        {% elif pr.fix_attempts %}<span class="pill" title="repair attempts used so far">fix {{ pr.fix_attempts }}/{{ max_fix }}</span>{% endif %}
+      {% endif %}
+    </td>
+    <td><a href="{{ pr.url }}" target="_blank" rel="noopener">open ↗</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if hc.allow_merge %}
+<p class="muted" style="margin-top: 0.5rem; font-size: 0.78rem;">
+  Auto-merge is on: agents can land green <code>{{ hc.branch_prefix }}</code> PRs with
+  <code>pr.merge</code>, or run <code>ai-organism habitat prs --merge-green</code>.
+</p>
+{% else %}
+<p class="muted" style="margin-top: 0.5rem; font-size: 0.78rem;">
+  Auto-merge is off — turn it on in
+  <a href="/settings#habitat" style="color: var(--gold);">Settings → GitHub Habitat</a>
+  to let CI-green work branches land without a human code review.
+</p>
+{% endif %}
+{% endif %}

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Work{% endblock %}
+{% block nav_tasks %}class="active"{% endblock %}
+{% block extra_head %}
+<style>
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+  }
+  @media (max-width: 1000px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 620px)  { .board { grid-template-columns: 1fr; } }
+  .board-col {
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.6rem;
+  }
+  .board-col-head {
+    display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.25rem 0.35rem 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.66rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.14em;
+  }
+  .board-col-head::before {
+    content: ''; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--col-accent, var(--line2));
+  }
+  .board-col-head .count { margin-left: auto; color: var(--faint); }
+  .board-cards { max-height: 68vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; }
+  .task-card {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--col-accent, var(--line));
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .task-card:hover { border-color: var(--line2); border-left-color: var(--col-accent, var(--line2)); transform: translateY(-1px); }
+  .task-card .t-title { font-size: 0.82rem; font-weight: 500; line-height: 1.35; }
+  .task-card .t-title a { color: var(--ink); }
+  .task-card .t-title a:hover { color: var(--gold); }
+  .task-card .t-meta {
+    display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;
+    margin-top: 0.4rem; font-size: 0.68rem; color: var(--faint);
+  }
+</style>
+{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Observe · work board</div>
+  <h1>Work</h1>
+  <p>Every task in the company — what's queued, what's moving, and what shipped.</p>
+</div>
+
+<div class="stats-grid animate-in stagger-1">
+  <div class="stat-card"><div class="stat-value">{{ stats.open }}</div><div class="stat-label">Open</div><div class="stat-icon">🗂</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.in_progress }}</div><div class="stat-label">In progress</div><div class="stat-icon">⚙</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.done }}</div><div class="stat-label">Done</div><div class="stat-icon">✅</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.verified }}</div><div class="stat-label">Machine-verified</div><div class="stat-icon">🧪</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.with_artifacts }}</div><div class="stat-label">With deliverables</div><div class="stat-icon">📦</div></div>
+</div>
+
+{% macro card(t) %}
+<div class="task-card">
+  <div class="t-title"><a href="/task/{{ t.id }}">{{ t.title | short(90) }}</a></div>
+  <div class="t-meta">
+    <span>{{ ui.agent_name(t.owner_id, names) }}</span>
+    {% if t.eval_score is not none %}
+      {% if t.evaluator_id == 'verifier:auto' %}
+        <span class="pill pill-ok" title="auto-verified by the task's verify_cmd">✓ {{ '%.2f' | format(t.eval_score) }}</span>
+      {% else %}
+        <span class="pill pill-rank" title="peer-evaluated">★ {{ '%.2f' | format(t.eval_score) }}</span>
+      {% endif %}
+    {% endif %}
+    {% if t.n_artifacts %}<span title="deliverables attached">📎 {{ t.n_artifacts }}</span>{% endif %}
+    {% if t.priority is not none and t.priority <= 2 %}<span class="pill pill-danger">P{{ t.priority }}</span>{% endif %}
+    <span style="margin-left: auto;" class="mono">{{ t.updated_ts | short(10) }}</span>
+  </div>
+</div>
+{% endmacro %}
+
+{% if stats.open + stats.in_progress + stats.done + stats.abandoned == 0 %}
+<div class="empty-state animate-in stagger-2">
+  <div class="empty-icon">🗂</div>
+  <div>No tasks yet. Send a directive — the CEO will break it into work.</div>
+</div>
+{% else %}
+<div class="board animate-in stagger-2">
+  <div class="board-col" style="--col-accent: var(--water);">
+    <div class="board-col-head" style="color: var(--water);">Open <span class="count">{{ cols.open | length }}</span></div>
+    <div class="board-cards">{% for t in cols.open %}{{ card(t) }}{% endfor %}</div>
+  </div>
+  <div class="board-col" style="--col-accent: var(--gold);">
+    <div class="board-col-head" style="color: var(--gold);">In progress <span class="count">{{ cols.in_progress | length }}</span></div>
+    <div class="board-cards">{% for t in cols.in_progress %}{{ card(t) }}{% endfor %}</div>
+  </div>
+  <div class="board-col" style="--col-accent: var(--life);">
+    <div class="board-col-head" style="color: var(--life);">Done <span class="count">{{ cols.done | length }}</span></div>
+    <div class="board-cards">{% for t in cols.done %}{{ card(t) }}{% endfor %}</div>
+  </div>
+  <div class="board-col" style="--col-accent: var(--blood);">
+    <div class="board-col-head" style="color: var(--blood);">Abandoned <span class="count">{{ cols.abandoned | length }}</span></div>
+    <div class="board-cards">{% for t in cols.abandoned %}{{ card(t) }}{% endfor %}</div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

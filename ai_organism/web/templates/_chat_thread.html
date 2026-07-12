@@ -1,0 +1,27 @@
+{% import "_macros.html" as ui %}
+{% if thread %}
+  {% for m in thread %}
+  {% set from_founder = m.sender_id is none %}
+  <div class="chat-row {{ 'from-founder' if from_founder else 'from-agent' }}">
+    <div class="chat-bubble">
+      <div class="chat-meta">
+        {% if from_founder %}<span class="founder-tag">Founder</span>{% else %}{{ ui.agent_name(m.sender_id, names) }}{% endif %}
+        {% if m.kind == 'directive' %}<span class="pill pill-rank">directive</span>{% endif %}
+        {% if m.kind == 'escalation' %}<span class="pill pill-danger">escalation</span>{% endif %}
+        <span class="chat-ts">{{ m.ts | short(19) }}</span>
+      </div>
+      {% if m.subject and m.kind == 'chat' %}<div class="chat-subject">{{ m.subject }}</div>{% endif %}
+      <div class="chat-body">{{ m.body }}</div>
+    </div>
+  </div>
+  {% endfor %}
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">💬</div>
+  <div>No conversation yet. Say hello — or give {{ partner.name }} something to chase.</div>
+</div>
+{% endif %}
+<script>(function () {
+  var w = document.getElementById('chat-scroll');
+  if (w) w.scrollTop = w.scrollHeight;
+})();</script>

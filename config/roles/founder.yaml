@@ -1,0 +1,13 @@
+role: founder
+rank: 1
+system_prompt_template: prompts/base.j2
+description: "The human at the top. Not an agent — listed for completeness."
+authority:
+  can_assign_to: ["ceo"]
+  can_review: ["ceo"]
+  can_propose_promotion: true
+  can_hire: true
+  can_fire: true
+  budget_tokens_per_day: 0
+tools: []
+kpis: []

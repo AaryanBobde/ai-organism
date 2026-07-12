@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Living Roster{% endblock %}
+{% block nav_org %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Evolve · living roster</div>
+  <h1>Living Roster</h1>
+  <p>Your AI company hierarchy — each cell carries DNA, a generation, and a health score.</p>
+</div>
+
+<div class="glass-panel animate-in" style="animation-delay: 0.08s;">
+  <div style="padding: 0.25rem 0;">
+    {% for r in rows %}
+    <div class="org-node org-depth-{{ r.depth if r.depth < 5 else 4 }}">
+      <div class="org-connector"></div>
+      <span class="health-dot health-{{ r.health }}"
+            title="{% if r.fitness is not none %}fitness {{ '%.0f'|format(r.fitness * 100) }}%{% else %}no review score yet{% endif %}"></span>
+      <a href="/agent/{{ r.id }}" class="node-name">{{ r.name }}</a>
+      <span class="pill pill-role">{{ r.role }}</span>
+      <span class="pill pill-rank">Rank {{ r.rank }}</span>
+      {% if r.generation is not none %}<span class="pill pill-gen">🧬 gen {{ r.generation }}</span>{% endif %}
+      {% if r.fitness is not none %}<span class="org-fit mono">{{ '%.0f'|format(r.fitness * 100) }}%</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<style>
+  .health-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; display: inline-block;
+  }
+  .health-good    { background: var(--life);  box-shadow: 0 0 8px color-mix(in srgb, var(--life) 55%, transparent); }
+  .health-fair    { background: var(--gold);  box-shadow: 0 0 8px color-mix(in srgb, var(--gold) 50%, transparent); }
+  .health-poor    { background: var(--blood); box-shadow: 0 0 8px color-mix(in srgb, var(--blood) 55%, transparent); }
+  .health-unknown { background: var(--ghost); }
+  .org-fit { margin-left: auto; color: var(--sub); font-size: 0.76rem; }
+</style>
+
+<div class="section-title animate-in" style="animation-delay: 0.16s;">
+  <h2>Open Vacancies</h2>
+</div>
+{% if vacancies %}
+<div class="animate-in" style="animation-delay: 0.2s;">
+  <table class="data-table">
+    <thead><tr><th>ID</th><th>Role</th><th>Rank</th><th>Manager</th><th>Opened</th><th>Reason</th></tr></thead>
+    <tbody>
+      {% for v in vacancies %}
+      <tr>
+        <td><code>{{ v.id }}</code></td>
+        <td><span class="pill pill-role">{{ v.role }}</span></td>
+        <td>{{ v.rank }}</td>
+        <td>{% if v.manager_id %}{{ ui.agent_link(v.manager_id, names) }}{% else %}Founder{% endif %}</td>
+        <td class="muted">{{ v.opened_ts | short(19) }}</td>
+        <td class="text-secondary">{{ v.opened_reason or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top: 0.6rem; font-size: 0.78rem;">
+    Run <code>ai-organism promotion run --period P&lt;n&gt; --fill</code> to auto-hire into these vacancies.
+  </p>
+</div>
+{% else %}
+<div class="empty-state animate-in" style="animation-delay: 0.2s;">
+  <div class="empty-icon">✅</div>
+  All positions filled. No open vacancies.
+</div>
+{% endif %}
+{% endblock %}

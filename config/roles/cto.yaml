@@ -1,0 +1,32 @@
+role: cto
+rank: 3
+system_prompt_template: prompts/base.j2
+description: Owns technical strategy and engineering output.
+authority:
+  can_assign_to:
+  - engineering_manager
+  - research_lead
+  can_review:
+  - engineering_manager
+  - research_lead
+  can_propose_promotion: true
+  can_hire: true
+  can_fire: false
+  budget_tokens_per_day: 250000
+tools:
+- memory.*
+- message.*
+- task.*
+- review.*
+- founder.escalate
+- role.propose
+- federation.*
+- founder.reply
+- web.*
+- repo.*
+- pr.*
+- habitat.*
+kpis:
+- outcomes
+- manager_review
+- reports_growth

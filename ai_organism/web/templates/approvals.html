@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Approvals{% endblock %}
+{% block nav_approvals %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Direct · decisions needed</div>
+  <h1>Tool-call approvals</h1>
+  <p>High-impact actions — shell commands, repo pushes, pull requests, role
+     rewrites — pause here for your sign-off. The agent re-issues the call and
+     proceeds once you approve; a denial sends it back one clean refusal.</p>
+</div>
+
+{% if pending %}
+<div class="animate-in" style="animation-delay: 0.08s;">
+  {% for a in pending %}
+  <div class="glass-panel" style="margin-bottom: 0.75rem; border-left: 3px solid var(--gold);">
+    <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
+      <span class="pill pill-warn">Approval #{{ a.id }}</span>
+      <span class="pill pill-role">{{ a.tool }}</span>
+      <span style="font-weight: 500;">{{ ui.agent_link(a.agent_id, names) }}</span>
+      <span class="muted mono" style="font-size: 0.72rem; margin-left: auto;">{{ a.ts | short(19) }}</span>
+    </div>
+    {% if a.args_json and a.args_json != '{}' %}
+    <div class="muted" style="font-size: 0.7rem; margin-bottom: 0.2rem;">Arguments</div>
+    <pre style="margin-bottom: 0.6rem;">{{ a.args_json | short(1000) }}</pre>
+    {% endif %}
+    <form method="post" action="/control/approval/decide" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+      <input type="hidden" name="approval_id" value="{{ a.id }}">
+      <input class="form-input" name="note" placeholder="Optional note (recorded in the audit log)…" style="flex: 1 1 220px;">
+      <button type="submit" name="decision" value="approved" class="btn btn-primary">Approve</button>
+      <button type="submit" name="decision" value="denied" class="btn btn-danger">Deny</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state animate-in" style="animation-delay: 0.08s;">
+  <div class="empty-icon">✋</div>
+  <div>Nothing waiting on your approval.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">Agents park pushes, PRs and shell commands here for your sign-off</div>
+</div>
+{% endif %}
+
+{% if decided %}
+<div class="section-title" style="margin-top: 2rem;">
+  <h2>Recently decided</h2>
+  <span class="hint">the last {{ decided | length }} calls you ruled on</span>
+</div>
+<table class="data-table animate-in">
+  <thead><tr><th>#</th><th>Tool</th><th>Agent</th><th>Decision</th><th>When</th><th>Note</th></tr></thead>
+  <tbody>
+    {% for a in decided %}
+    <tr>
+      <td class="mono">{{ a.id }}</td>
+      <td class="mono">{{ a.tool }}</td>
+      <td>{{ ui.agent_name(a.agent_id, names) }}</td>
+      <td><span class="pill {{ 'pill-ok' if a.status == 'approved' else ('pill-rank' if a.status == 'superseded' else 'pill-danger') }}">{{ a.status }}</span></td>
+      <td class="mono" style="font-size: 0.72rem;">{{ (a.decided_ts or a.ts) | short(19) }}</td>
+      <td>{{ a.decision_note or '' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

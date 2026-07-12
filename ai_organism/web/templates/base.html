@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{% block title %}AI Organism{% endblock %}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f140f'/%3E%3Ccircle cx='16' cy='16' r='9.5' fill='none' stroke='%238fd07c' stroke-width='1.6'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23e5b95e'/%3E%3C/svg%3E">
+<script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Spline+Sans+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ================= FIELD STATION — design tokens =================
+     The dashboard is an observation console for a living specimen.
+     Moss-dark instrument panel; hairlines, not glow. Semantic hues:
+       --life  chlorophyll  — the organism's health & vitality
+       --gold  founder seal — every action *you* take
+       --stain hematoxylin  — genetics (genomes, generations, lineage)
+       --blood vermilion    — danger, escalations, death
+       --water slate blue   — directives & neutral information       */
+  :root {
+    --bg0: #0a0e0a;
+    --bg1: #0f140f;
+    --bg2: #151c14;
+    --bg3: #1c241a;
+    --line: #253021;
+    --line2: #34422e;
+    --ink: #edf1e5;
+    --sub: #a4b19c;
+    --faint: #6d7c68;
+    --ghost: #46523f;
+    --life: #8fd07c;
+    --gold: #e5b95e;
+    --gold-ink: #241b06;
+    --stain: #bda7e0;
+    --blood: #e5847a;
+    --water: #93b8c9;
+    --radius: 14px;
+    --radius-sm: 10px;
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-ui: 'Instrument Sans', system-ui, sans-serif;
+    --font-mono: 'Spline Sans Mono', ui-monospace, monospace;
+    --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --dur-fast: 0.22s;
+    --dur-base: 0.45s;
+    --dur-slow: 0.8s;
+    --rail-w: 240px;
+    --shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* Cross-document view transitions: a calm dissolve between pages,
+     with the rail anchored so only the observation changes. */
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root) { animation: vt-out var(--dur-base) var(--ease) both; }
+  ::view-transition-new(root) { animation: vt-in var(--dur-slow) var(--ease) both; }
+  @keyframes vt-out { to { opacity: 0; } }
+  @keyframes vt-in { from { opacity: 0; } }
+  .rail { view-transition-name: rail; }
+  ::view-transition-group(rail) { animation-duration: var(--dur-fast); }
+
+  html { scrollbar-gutter: stable; }
+  html, body {
+    background: var(--bg0);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+    line-height: 1.55;
+    min-height: 100vh;
+  }
+  /* Faint vignette + organic grain — a specimen chamber, not a void. */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(120% 90% at 70% -10%, rgba(143, 208, 124, 0.05), transparent 55%),
+      radial-gradient(100% 80% at 0% 100%, rgba(229, 185, 94, 0.03), transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  a { color: var(--gold); text-decoration: none; transition: color var(--dur-fast) var(--ease); }
+  a:hover { color: #f0cd85; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+
+  /* ================= SPECIMEN RAIL ================= */
+  .rail {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+    width: var(--rail-w);
+    display: flex; flex-direction: column;
+    background: var(--bg1);
+    border-right: 1px solid var(--line);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 1rem 1.1rem 0.85rem;
+    color: var(--ink);
+  }
+  .brand:hover { color: var(--ink); }
+  .brand svg { flex: 0 0 auto; }
+  .brand .brand-name {
+    font-family: var(--font-display);
+    font-weight: 600; font-size: 1.02rem;
+    letter-spacing: 0.01em;
+  }
+  .brand .brand-sub {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.56rem; font-weight: 500;
+    letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--faint);
+    margin-top: 1px;
+  }
+
+  /* Live specimen block — the heartbeat that follows you everywhere. */
+  .specimen {
+    --vital: var(--faint);
+    margin: 0.25rem 0.8rem 0.9rem;
+    padding: 0.75rem 0.85rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background:
+      radial-gradient(130% 120% at 100% 0%, color-mix(in srgb, var(--vital) 8%, transparent), transparent 55%),
+      var(--bg2);
+    transition: border-color var(--dur-slow) var(--ease);
+  }
+  .specimen .ekg { display: block; width: 100%; height: 30px; }
+  .specimen .ekg path {
+    fill: none; stroke: var(--vital); stroke-width: 1.6;
+    stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 26 74;
+    animation: ekg-run var(--ekg-dur, 2.6s) linear infinite;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--vital) 55%, transparent));
+  }
+  @keyframes ekg-run { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  .specimen .sp-state {
+    display: flex; align-items: baseline; gap: 0.4rem;
+    margin-top: 0.45rem;
+  }
+  .specimen .sp-state-name {
+    font-family: var(--font-display);
+    font-style: italic; font-weight: 500;
+    font-size: 1.06rem;
+    color: var(--ink);
+  }
+  .specimen .sp-glyph { color: var(--vital); font-size: 0.95rem; }
+  .specimen .sp-meta {
+    display: flex; gap: 0.7rem; flex-wrap: wrap;
+    margin-top: 0.35rem;
+    font-family: var(--font-mono); font-size: 0.66rem;
+    color: var(--faint);
+  }
+  .specimen .sp-meta b { color: var(--sub); font-weight: 500; }
+  .specimen .sp-bar {
+    height: 3px; margin-top: 0.55rem;
+    background: var(--bg0); border-radius: 2px; overflow: hidden;
+  }
+  .specimen .sp-bar i {
+    display: block; height: 100%; width: 0;
+    background: var(--vital); border-radius: 2px;
+    transition: width var(--dur-slow) var(--ease), background var(--dur-slow) var(--ease);
+  }
+
+  /* Grouped navigation */
+  .rail-nav { flex: 1 1 auto; overflow-y: auto; padding: 0 0.8rem 0.75rem; }
+  .rail-group {
+    font-family: var(--font-mono);
+    font-size: 0.58rem; font-weight: 600;
+    letter-spacing: 0.24em; text-transform: uppercase;
+    color: var(--ghost);
+    padding: 0.85rem 0.35rem 0.35rem;
+  }
+  .rail-nav a {
+    display: flex; align-items: center; gap: 0.55rem;
+    padding: 0.4rem 0.55rem;
+    border-radius: 8px;
+    font-size: 0.85rem; font-weight: 500;
+    color: var(--sub);
+    border: 1px solid transparent;
+    transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  }
+  .rail-nav a:hover { color: var(--ink); background: var(--bg2); }
+  .rail-nav a.active {
+    color: var(--ink);
+    background: var(--bg3);
+    border-color: var(--line2);
+  }
+  .rail-nav a.active::before {
+    content: '';
+    width: 3px; height: 14px; margin-left: -0.55rem;
+    border-radius: 0 2px 2px 0;
+    background: var(--gold);
+  }
+  .rail-nav .nav-badge {
+    margin-left: auto;
+    min-width: 18px; height: 18px; padding: 0 5px;
+    display: grid; place-items: center;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--blood) 22%, transparent);
+    color: var(--blood);
+    font-family: var(--font-mono); font-size: 0.62rem; font-weight: 600;
+  }
+
+  /* Rail footer: act + worker control */
+  .rail-foot {
+    padding: 0.75rem 0.8rem 0.9rem;
+    border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 0.5rem;
+  }
+  .worker-row { display: flex; align-items: center; gap: 0.5rem; }
+  .worker-state {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    font-family: var(--font-mono); font-size: 0.66rem;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--faint);
+    flex: 1 1 auto;
+  }
+  .worker-state::before {
+    content: ''; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--faint);
+  }
+  .worker-state.running { color: var(--life); }
+  .worker-state.running::before { background: var(--life); animation: blink 2.2s ease-in-out infinite; }
+  .worker-state.paused { color: var(--gold); }
+  .worker-state.paused::before { background: var(--gold); }
+  .worker-state.danger { color: var(--blood); }
+  .worker-state.danger::before { background: var(--blood); }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+  /* ================= MOBILE TOPBAR ================= */
+  .mobile-bar {
+    display: none;
+    position: sticky; top: 0; z-index: 55;
+    align-items: center; gap: 0.7rem;
+    padding: 0.6rem 1rem;
+    background: color-mix(in srgb, var(--bg1) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .mobile-bar .brand { padding: 0; }
+  .menu-btn {
+    margin-left: auto;
+    background: var(--bg2); border: 1px solid var(--line);
+    color: var(--ink); border-radius: 8px;
+    padding: 0.35rem 0.6rem; font-size: 0.95rem; cursor: pointer;
+  }
+  .scrim {
+    position: fixed; inset: 0; z-index: 58;
+    background: rgba(5, 8, 5, 0.6);
+    opacity: 0; pointer-events: none;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+  .scrim.show { opacity: 1; pointer-events: auto; }
+
+  /* ================= CONTENT ================= */
+  .frame { position: relative; z-index: 1; margin-left: var(--rail-w); }
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 1.9rem 2.4rem 3.5rem;
+  }
+
+  .page-header { margin-bottom: 1.6rem; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 0.55rem;
+    font-family: var(--font-mono);
+    font-size: 0.62rem; font-weight: 600;
+    letter-spacing: 0.26em; text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 0.55rem;
+  }
+  .eyebrow::before {
+    content: ''; width: 18px; height: 1px; background: var(--gold);
+  }
+  .page-header h1 {
+    font-family: var(--font-display);
+    font-size: 2.05rem; font-weight: 500;
+    letter-spacing: -0.01em; line-height: 1.12;
+    color: var(--ink);
+  }
+  .page-header p {
+    color: var(--sub);
+    margin-top: 0.45rem;
+    font-size: 0.9rem;
+    max-width: 62ch;
+  }
+
+  h2 {
+    font-family: var(--font-ui);
+    font-size: 0.98rem; font-weight: 600;
+    color: var(--ink);
+    margin: 1.9rem 0 0.75rem;
+  }
+  .section-title {
+    display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap;
+    margin: 1.9rem 0 0.75rem;
+  }
+  .section-title h2 { margin: 0; }
+  .section-title .hint { font-size: 0.74rem; color: var(--faint); font-weight: 400; }
+
+  /* ================= CONCEPT TOOLTIPS =================
+     The organism metaphor (vitality, pulse, generations, stress…) is not
+     self-explanatory — every such term gets a hover/focus explanation.
+     Usage: <span class="tip" tabindex="0" data-tip="Plain-words meaning.">term</span> */
+  .tip {
+    position: relative;
+    cursor: help;
+    border-bottom: 1px dotted color-mix(in srgb, var(--faint) 65%, transparent);
+  }
+  .tip:focus-visible { outline: 1px dotted var(--faint); outline-offset: 2px; }
+  .tip::after {
+    content: attr(data-tip);
+    position: absolute; left: 50%; top: calc(100% + 9px);
+    transform: translateX(-50%) translateY(-3px);
+    width: max-content; max-width: 280px; white-space: normal;
+    background: var(--bg0); color: var(--ink); text-align: left;
+    font-family: var(--font-ui); font-size: 0.74rem; font-weight: 400;
+    font-style: normal; text-transform: none; letter-spacing: 0; line-height: 1.5;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--line2); border-radius: 9px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    opacity: 0; pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+    z-index: 80;
+  }
+  .tip::before {  /* caret */
+    content: "";
+    position: absolute; left: 50%; top: calc(100% + 4px);
+    transform: translateX(-50%) rotate(45deg);
+    width: 8px; height: 8px;
+    background: var(--bg0);
+    border-left: 1px solid var(--line2); border-top: 1px solid var(--line2);
+    opacity: 0; pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease);
+    z-index: 81;
+  }
+  .tip:hover::after, .tip:focus-visible::after,
+  .tip:hover::before, .tip:focus-visible::before {
+    opacity: 1; transform: translateX(-50%) translateY(0);
+  }
+  .tip:hover::before, .tip:focus-visible::before { transform: translateX(-50%) rotate(45deg); }
+  /* Panels near the right edge: keep the bubble inside the viewport. */
+  .tip.tip-left::after { left: auto; right: 0; transform: translateY(-3px); }
+  .tip.tip-left:hover::after, .tip.tip-left:focus-visible::after { transform: translateY(0); }
+
+  /* ================= PANELS & CARDS ================= */
+  .glass-panel {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1.2rem 1.35rem;
+    transition: border-color var(--dur-base) var(--ease);
+  }
+  .glass-panel:hover { border-color: var(--line2); }
+
+  .stats-grid {
+    display: grid; gap: 0.7rem;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    margin-bottom: 1.4rem;
+  }
+  .stat-card {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.85rem 1rem 0.8rem;
+    position: relative;
+    transition: border-color var(--dur-base) var(--ease), transform var(--dur-base) var(--ease);
+  }
+  .stat-card:hover { border-color: var(--line2); transform: translateY(-2px); }
+  .stat-card .stat-value {
+    font-family: var(--font-mono);
+    font-size: 1.55rem; font-weight: 500;
+    color: var(--ink); line-height: 1.25;
+  }
+  .stat-card .stat-value a { color: var(--ink); }
+  .stat-card .stat-value a:hover { color: var(--gold); }
+  .stat-card .stat-label {
+    font-family: var(--font-mono);
+    font-size: 0.62rem; font-weight: 500;
+    text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--faint);
+    margin-top: 0.3rem;
+  }
+  .stat-card .stat-icon {
+    position: absolute; top: 0.7rem; right: 0.85rem;
+    font-size: 1.05rem; opacity: 0.55;
+  }
+
+  /* ================= PILLS ================= */
+  .pill {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    padding: 0.14rem 0.55rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem; font-weight: 500;
+    letter-spacing: 0.02em;
+    border: 1px solid var(--line2);
+    color: var(--sub);
+    background: var(--bg3);
+  }
+  .pill-role   { color: var(--water);  border-color: color-mix(in srgb, var(--water) 30%, transparent);  background: color-mix(in srgb, var(--water) 9%, transparent); }
+  .pill-rank   { color: var(--sub);    border-color: var(--line2); background: var(--bg3); }
+  .pill-ok     { color: var(--life);   border-color: color-mix(in srgb, var(--life) 32%, transparent);   background: color-mix(in srgb, var(--life) 9%, transparent); }
+  .pill-warn   { color: var(--gold);   border-color: color-mix(in srgb, var(--gold) 34%, transparent);   background: color-mix(in srgb, var(--gold) 9%, transparent); }
+  .pill-danger { color: var(--blood);  border-color: color-mix(in srgb, var(--blood) 34%, transparent);  background: color-mix(in srgb, var(--blood) 9%, transparent); }
+  .pill-gen    { color: var(--stain);  border-color: color-mix(in srgb, var(--stain) 32%, transparent);  background: color-mix(in srgb, var(--stain) 9%, transparent); }
+  .founder-tag { display: inline-flex; align-items: center; font-weight: 600; color: var(--gold); }
+
+  /* ================= CALLOUTS ================= */
+  .callout {
+    display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+    padding: 1rem 1.2rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--bg2);
+    margin-bottom: 1.4rem;
+  }
+  .callout .callout-icon {
+    font-size: 1.35rem; line-height: 1;
+    width: 42px; height: 42px; flex: 0 0 42px;
+    display: grid; place-items: center;
+    border-radius: 11px;
+    background: var(--bg3);
+  }
+  .callout .callout-body { flex: 1 1 260px; }
+  .callout .callout-title { font-weight: 600; font-size: 0.95rem; color: var(--ink); }
+  .callout .callout-text { font-size: 0.83rem; color: var(--sub); margin-top: 0.15rem; }
+  .callout .callout-action { flex: 0 0 auto; }
+  .callout.warn { border-color: color-mix(in srgb, var(--gold) 35%, transparent); }
+  .callout.warn .callout-icon { background: color-mix(in srgb, var(--gold) 12%, transparent); }
+  .callout.info { border-color: color-mix(in srgb, var(--water) 32%, transparent); }
+  .callout.info .callout-icon { background: color-mix(in srgb, var(--water) 12%, transparent); }
+  .callout.ok { border-color: color-mix(in srgb, var(--life) 30%, transparent); }
+  .callout.ok .callout-icon { background: color-mix(in srgb, var(--life) 12%, transparent); }
+
+  /* ================= TABLES ================= */
+  .data-table {
+    width: 100%;
+    border-collapse: separate; border-spacing: 0;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .data-table th {
+    padding: 0.6rem 0.9rem;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 0.62rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--faint);
+    background: var(--bg3);
+    border-bottom: 1px solid var(--line);
+  }
+  .data-table td {
+    padding: 0.58rem 0.9rem;
+    font-size: 0.82rem;
+    color: var(--sub);
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tbody tr { transition: background var(--dur-fast) var(--ease); }
+  .data-table tbody tr:hover td { background: color-mix(in srgb, var(--bg3) 60%, transparent); }
+  .data-table code, .data-table .mono { font-family: var(--font-mono); font-size: 0.74rem; }
+  .data-table code {
+    color: var(--faint);
+    background: var(--bg0);
+    padding: 0.08rem 0.38rem;
+    border-radius: 5px;
+  }
+
+  /* ================= FORMS ================= */
+  .form-input, .form-textarea {
+    font-family: var(--font-ui);
+    font-size: 0.88rem;
+    padding: 0.58rem 0.8rem;
+    background: var(--bg0);
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    color: var(--ink);
+    width: 100%;
+    transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+    outline: none;
+  }
+  .form-input:focus, .form-textarea:focus {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent);
+  }
+  .form-input::placeholder, .form-textarea::placeholder { color: var(--ghost); }
+  .form-textarea { resize: vertical; min-height: 76px; }
+  select.form-input {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236d7c68' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    padding-right: 1.9rem;
+  }
+
+  /* ================= BUTTONS ================= */
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    font-family: var(--font-ui);
+    font-size: 0.82rem; font-weight: 600;
+    padding: 0.48rem 0.95rem;
+    border-radius: 9px;
+    border: 1px solid var(--line2);
+    background: var(--bg3);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+                transform var(--dur-fast) var(--ease);
+  }
+  .btn:hover { background: var(--bg2); border-color: var(--ghost); transform: translateY(-1px); color: var(--ink); }
+  /* The founder's seal — gold means "you acted". */
+  .btn-primary {
+    background: var(--gold);
+    border-color: var(--gold);
+    color: var(--gold-ink);
+  }
+  .btn-primary:hover {
+    background: #efc873; border-color: #efc873; color: var(--gold-ink);
+    box-shadow: 0 4px 18px -6px color-mix(in srgb, var(--gold) 55%, transparent);
+  }
+  .btn-warn { border-color: color-mix(in srgb, var(--gold) 40%, transparent); color: var(--gold); background: transparent; }
+  .btn-warn:hover { background: color-mix(in srgb, var(--gold) 10%, transparent); border-color: var(--gold); }
+  .btn-danger { border-color: color-mix(in srgb, var(--blood) 40%, transparent); color: var(--blood); background: transparent; }
+  .btn-danger:hover { background: color-mix(in srgb, var(--blood) 10%, transparent); border-color: var(--blood); }
+  .btn-lg { padding: 0.62rem 1.25rem; font-size: 0.9rem; }
+  .btn-block { width: 100%; justify-content: center; }
+
+  .controls-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  form.inline { display: inline; }
+
+  /* ================= ORG TREE ================= */
+  .org-node {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.5rem 0.85rem;
+    border-radius: 8px;
+    margin-bottom: 2px;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .org-node:hover { background: var(--bg3); }
+  .org-node .node-name { font-weight: 600; color: var(--ink); }
+  .org-node .node-name:hover { color: var(--gold); }
+  .org-depth-0 { padding-left: 0.5rem; }
+  .org-depth-1 { padding-left: 2rem; }
+  .org-depth-2 { padding-left: 3.5rem; }
+  .org-depth-3 { padding-left: 5rem; }
+  .org-depth-4 { padding-left: 6.5rem; }
+  .org-connector {
+    width: 14px; height: 12px;
+    border-left: 1px solid var(--ghost);
+    border-bottom: 1px solid var(--ghost);
+    border-bottom-left-radius: 6px;
+    margin-right: 0.25rem;
+    opacity: 0.6;
+  }
+
+  /* ================= PRE / MEMORY ================= */
+  pre, .memory-block {
+    background: var(--bg0);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 1rem 1.2rem;
+    font-family: var(--font-mono);
+    font-size: 0.76rem; line-height: 1.65;
+    color: var(--sub);
+    overflow-x: auto;
+    white-space: pre-wrap; word-break: break-word;
+  }
+
+  /* ================= MISC ================= */
+  .muted { color: var(--faint); }
+  .text-secondary { color: var(--sub); }
+  .mono { font-family: var(--font-mono); }
+  .empty-state {
+    padding: 2.1rem 1.5rem;
+    text-align: center;
+    color: var(--faint);
+    font-size: 0.88rem;
+  }
+  .empty-state .empty-icon { font-size: 1.7rem; margin-bottom: 0.45rem; opacity: 0.6; }
+  .empty-state code {
+    font-family: var(--font-mono); font-size: 0.78rem;
+    color: var(--sub); background: var(--bg2);
+    padding: 0.1rem 0.4rem; border-radius: 5px;
+  }
+
+  /* ================= REVEALS ================= */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .animate-in { animation: fadeUp 0.55s var(--ease) both; }
+  .stagger-1 { animation-delay: 0.05s; }
+  .stagger-2 { animation-delay: 0.11s; }
+  .stagger-3 { animation-delay: 0.17s; }
+  .stagger-4 { animation-delay: 0.23s; }
+  .stagger-5 { animation-delay: 0.29s; }
+  .stagger-6 { animation-delay: 0.35s; }
+
+  /* ================= COMPOSER (global directive slide-over) ============ */
+  .composer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 80;
+    width: min(430px, 94vw);
+    background: var(--bg1);
+    border-left: 1px solid var(--line2);
+    box-shadow: var(--shadow);
+    transform: translateX(102%);
+    transition: transform var(--dur-base) var(--ease);
+    display: flex; flex-direction: column;
+    padding: 1.3rem 1.4rem;
+  }
+  .composer.open { transform: translateX(0); }
+  .composer .composer-head { display: flex; align-items: center; margin-bottom: 0.4rem; }
+  .composer h3 { font-family: var(--font-display); font-weight: 500; font-size: 1.25rem; }
+  .composer .close-x {
+    margin-left: auto;
+    background: none; border: none; cursor: pointer;
+    color: var(--faint); font-size: 1.1rem; padding: 0.2rem 0.4rem;
+  }
+  .composer .close-x:hover { color: var(--ink); }
+  .composer p { color: var(--faint); font-size: 0.78rem; margin-bottom: 1rem; }
+  .composer label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.62rem; font-weight: 600;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--faint);
+    margin: 0.9rem 0 0.35rem;
+  }
+
+  /* ================= COMMAND PALETTE ================= */
+  .palette-wrap {
+    position: fixed; inset: 0; z-index: 90;
+    display: none;
+    align-items: flex-start; justify-content: center;
+    padding-top: 14vh;
+    background: rgba(5, 8, 5, 0.62);
+  }
+  .palette-wrap.open { display: flex; }
+  .palette {
+    width: min(560px, 92vw);
+    background: var(--bg1);
+    border: 1px solid var(--line2);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .palette input {
+    width: 100%;
+    background: transparent; border: none; outline: none;
+    padding: 0.95rem 1.1rem;
+    font-family: var(--font-ui); font-size: 0.98rem;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+  }
+  .palette input::placeholder { color: var(--ghost); }
+  .palette-list { max-height: 46vh; overflow-y: auto; padding: 0.4rem; }
+  .palette-item {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 8px;
+    color: var(--sub);
+    font-size: 0.86rem;
+    cursor: pointer;
+  }
+  .palette-item .pi-kind {
+    margin-left: auto;
+    font-family: var(--font-mono); font-size: 0.6rem;
+    letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--ghost);
+  }
+  .palette-item.sel, .palette-item:hover { background: var(--bg3); color: var(--ink); }
+  .palette-empty { padding: 1rem; color: var(--ghost); font-size: 0.84rem; text-align: center; }
+  .kbd {
+    font-family: var(--font-mono); font-size: 0.62rem;
+    color: var(--faint);
+    border: 1px solid var(--line2); border-bottom-width: 2px;
+    border-radius: 5px; padding: 0.05rem 0.35rem;
+    background: var(--bg2);
+  }
+
+  /* ================= TOASTS (SSE) ================= */
+  .toast-stack {
+    position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 200;
+    display: flex; flex-direction: column; gap: 0.5rem;
+    max-width: min(350px, calc(100vw - 2.4rem));
+    pointer-events: none;
+  }
+  .toast {
+    display: flex; align-items: flex-start; gap: 0.6rem;
+    padding: 0.7rem 0.9rem;
+    background: var(--bg2);
+    border: 1px solid var(--line2);
+    border-left-width: 3px;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    font-size: 0.82rem; line-height: 1.45;
+    opacity: 0; transform: translateX(20px);
+    transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease);
+    pointer-events: auto;
+  }
+  .toast.show { opacity: 1; transform: translateX(0); }
+  .toast:hover { border-color: var(--ghost); color: var(--ink); }
+  .toast .toast-icon { font-size: 1rem; line-height: 1.3; flex: 0 0 auto; }
+  .toast-ok     { border-left-color: var(--life); }
+  .toast-info   { border-left-color: var(--water); }
+  .toast-warn   { border-left-color: var(--gold); }
+  .toast-danger { border-left-color: var(--blood); }
+
+  /* ================= SCROLLBAR ================= */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--ghost); }
+
+  /* ================= REDUCED MOTION ================= */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+    @view-transition { navigation: none; }
+    .specimen .ekg path { animation: none; stroke-dasharray: none; }
+  }
+
+  /* ================= RESPONSIVE ================= */
+  @media (max-width: 920px) {
+    .rail {
+      transform: translateX(-102%);
+      transition: transform var(--dur-base) var(--ease);
+      width: min(300px, 84vw);
+    }
+    .rail.open { transform: translateX(0); }
+    .frame { margin-left: 0; }
+    .mobile-bar { display: flex; }
+    .container { padding: 1.2rem 1.1rem 3rem; }
+    .page-header h1 { font-size: 1.6rem; }
+  }
+</style>
+{% block extra_head %}{% endblock %}
+</head>
+<body>
+
+<div class="scrim" id="rail-scrim"></div>
+
+<!-- ============ SPECIMEN RAIL ============ -->
+<aside class="rail" id="rail">
+  <a class="brand" href="/">
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="var(--bg2)"/>
+      <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--life)" stroke-width="1.5"/>
+      <circle cx="16" cy="16" r="3.2" fill="var(--gold)"/>
+    </svg>
+    <span>
+      <span class="brand-name">AI Organism</span>
+      <span class="brand-sub">Field station</span>
+    </span>
+  </a>
+
+  <div class="specimen" id="rail-specimen"
+       title="Live vital signs: vitality is the 0–100 health score, bpm is agent turns per minute (its heartbeat), gen is how many times its role playbooks have evolved.">
+    <svg class="ekg" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true">
+      <path pathLength="100" d="M0 20 H36 L44 20 L50 8 L56 30 L62 14 L68 20 H92 L98 17 L104 20 H140 L148 20 L154 6 L160 31 L166 13 L172 20 H200" />
+    </svg>
+    <div class="sp-state">
+      <span class="sp-glyph" id="rail-glyph">○</span>
+      <span class="sp-state-name" id="rail-state">Observing…</span>
+    </div>
+    <div class="sp-meta">
+      <span><b id="rail-vitality">–</b> vitality</span>
+      <span><b id="rail-pulse">–</b> bpm</span>
+      <span>gen <b id="rail-gen">–</b></span>
+    </div>
+    <div class="sp-bar"><i id="rail-bar"></i></div>
+  </div>
+
+  <nav class="rail-nav">
+    <div class="rail-group">Observe</div>
+    <a href="/" title="Vital signs, live activity and controls — the company at a glance." {% block nav_overview %}{% endblock %}><span>Overview</span></a>
+    <a href="/organism" title="Your company drawn as a living creature: each cell is an agent, threads are messages flowing between them." {% block nav_organism %}{% endblock %}><span>Organism</span></a>
+    <a href="/tasks" title="Every task the agents created, who owns it, and how it's going." {% block nav_tasks %}{% endblock %}><span>Work</span></a>
+    <a href="/deliverables" title="Finished artifacts your agents produced — documents, code, reports." {% block nav_deliverables %}{% endblock %}><span>Deliverables</span></a>
+    <a href="/habitat" title="The GitHub repository your agents live in: clones, branches, pull requests." {% block nav_habitat %}{% endblock %}><span>Habitat</span></a>
+    <a href="/economy" title="Token budgets and spending — the company's metabolism in numbers." {% block nav_economy %}{% endblock %}><span>Economy</span></a>
+
+    <div class="rail-group">Direct</div>
+    <a href="/chat" title="Talk to any agent directly, like a DM." {% block nav_chat %}{% endblock %}><span>Chat</span></a>
+    <a href="/escalations" title="Questions agents raised to you, the Founder. They stay blocked until you answer." {% block nav_escalations %}{% endblock %}><span>Escalations</span>
+      {% if n_esc_open %}<span class="nav-badge">{{ n_esc_open }}</span>{% endif %}</a>
+    <a href="/approvals" title="Risky actions (like pushing code) wait here for your yes/no before they run." {% block nav_approvals %}{% endblock %}><span>Approvals</span>
+      {% if n_appr_open %}<span class="nav-badge">{{ n_appr_open }}</span>{% endif %}</a>
+    <a href="/messages" title="Everything agents said to each other and to you." {% block nav_messages %}{% endblock %}><span>Messages</span></a>
+
+    <div class="rail-group">Evolve</div>
+    <a href="/evolution" title="Each role has a genome — a working playbook. Good performance breeds improved generations; this page shows the learning curve." {% block nav_evolution %}{% endblock %}><span>Evolution</span></a>
+    <a href="/lineage" title="The family tree of role genomes: which playbook descended from which, and how fitness changed." {% block nav_lineage %}{% endblock %}><span>Lineage</span></a>
+    <a href="/ecosystem" title="Population dynamics: which roles are growing, shrinking, or going extinct as the company adapts." {% block nav_ecosystem %}{% endblock %}><span>Ecosystem</span></a>
+    <a href="/org" title="The staff list: hire, fire, promote, and inspect every agent." {% block nav_org %}{% endblock %}><span>Roster</span></a>
+
+    <div class="rail-group">System</div>
+    {% if onboarding_pending %}
+    <a href="/welcome" title="The 3-step first-run guide: connect a brain, give it a repository, launch." {% block nav_welcome %}{% endblock %}><span>Setup guide</span>
+      <span class="nav-badge" style="background: color-mix(in srgb, var(--gold) 22%, transparent); color: var(--gold);">!</span></a>
+    {% endif %}
+    <a href="/audit" title="A tamper-evident log of every consequential action — hires, approvals, pushes." {% block nav_audit %}{% endblock %}><span>Audit</span></a>
+    <a href="/settings" title="AI provider, models, budgets, habitat, publishing — all configuration." {% block nav_settings %}{% endblock %}><span>Settings</span></a>
+  </nav>
+
+  <div class="rail-foot">
+    <button type="button" class="btn btn-primary btn-block" id="composer-open">✎ Issue directive</button>
+    <div class="worker-row">
+      {% if shutdown %}
+        <span class="worker-state danger">Shutdown</span>
+      {% elif paused %}
+        <span class="worker-state paused">Paused</span>
+      {% elif worker_running %}
+        <span class="worker-state running">Running</span>
+      {% else %}
+        <span class="worker-state">Idle</span>
+      {% endif %}
+      {% if worker_running %}
+        <form class="inline" method="post" action="/control/run/stop">
+          <button type="submit" class="btn btn-danger" style="padding: 0.3rem 0.7rem; font-size: 0.74rem;">Stop</button>
+        </form>
+      {% else %}
+        <form class="inline" method="post" action="/control/run/start">
+          <button type="submit" class="btn" style="padding: 0.3rem 0.7rem; font-size: 0.74rem;">▶ Start</button>
+        </form>
+      {% endif %}
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <span style="font-size: 0.66rem; color: var(--ghost);">Jump anywhere</span>
+      <span class="kbd">Ctrl K</span>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MOBILE TOPBAR ============ -->
+<div class="mobile-bar">
+  <a class="brand" href="/">
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="var(--bg2)"/>
+      <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--life)" stroke-width="1.5"/>
+      <circle cx="16" cy="16" r="3.2" fill="var(--gold)"/>
+    </svg>
+    <span><span class="brand-name">AI Organism</span></span>
+  </a>
+  <button type="button" class="menu-btn" id="menu-btn" aria-label="Open navigation">☰</button>
+</div>
+
+<!-- ============ CONTENT ============ -->
+<div class="frame">
+  <div class="container">
+    {% block body %}{% endblock %}
+  </div>
+</div>
+
+<!-- ============ GLOBAL DIRECTIVE COMPOSER ============ -->
+<div class="scrim" id="composer-scrim"></div>
+<aside class="composer" id="composer" aria-label="Issue a directive" aria-hidden="true">
+  <div class="composer-head">
+    <h3>Issue a directive</h3>
+    <button type="button" class="close-x" id="composer-close" aria-label="Close">✕</button>
+  </div>
+  <p>A directive is a formal goal. It lands in the agent's inbox and becomes their marching orders on the next turn.</p>
+  <form method="post" action="/control/directive">
+    <label for="composer-to">Deliver to</label>
+    <select class="form-input" name="to" id="composer-to">
+      <option value="">CEO (highest-ranked)</option>
+      {% for a in nav_agents %}
+      <option value="{{ a.id }}">{{ a.name }} — {{ a.role }}</option>
+      {% endfor %}
+    </select>
+    <label for="composer-body">Directive</label>
+    <textarea class="form-textarea" name="body" id="composer-body" rows="6" required
+              placeholder="What should the company do next? Be specific about goals, constraints, and the deliverables you expect."></textarea>
+    <div style="margin-top: 1rem;">
+      <button type="submit" class="btn btn-primary btn-block">Send directive</button>
+    </div>
+  </form>
+</aside>
+
+<!-- ============ COMMAND PALETTE ============ -->
+<div class="palette-wrap" id="palette-wrap" role="dialog" aria-label="Command palette">
+  <div class="palette">
+    <input type="text" id="palette-input" placeholder="Jump to a page or an agent…" autocomplete="off" />
+    <div class="palette-list" id="palette-list"></div>
+  </div>
+</div>
+
+<script id="palette-data" type="application/json">
+  {{ nav_agents | tojson }}
+</script>
+
+<script>
+/* ---------- rail: live specimen vitals ---------- */
+(function () {
+  var spec = document.getElementById('rail-specimen');
+  if (!spec) return;
+  var elState = document.getElementById('rail-state');
+  var elGlyph = document.getElementById('rail-glyph');
+  var elVit = document.getElementById('rail-vitality');
+  var elPulse = document.getElementById('rail-pulse');
+  var elGen = document.getElementById('rail-gen');
+  var elBar = document.getElementById('rail-bar');
+  var THEME = {
+    thriving:  ['#8fd07c', '❧'], steady: ['#a9c99b', '◷'],
+    strained:  ['#e5b95e', '◑'], feverish: ['#e5847a', '✺'],
+    resting:   ['#bda7e0', '☾'], awakening: ['#cfd489', '✶'],
+    dormant:   ['#6d7c68', '○'],
+  };
+  function apply(v) {
+    var t = THEME[v.state] || THEME.dormant;
+    spec.style.setProperty('--vital', t[0]);
+    elGlyph.textContent = t[1];
+    elState.textContent = v.state_label || v.state || '—';
+    elVit.textContent = (v.vitality != null ? v.vitality + '%' : '–');
+    elPulse.textContent = (v.pulse_bpm != null ? Number(v.pulse_bpm).toFixed(1) : '–');
+    elGen.textContent = (v.generation != null ? v.generation : '–');
+    elBar.style.width = (v.vitality || 0) + '%';
+    // Trace speed follows the real pulse: racing organism, racing line.
+    var bpm = Math.max(0, Number(v.pulse_bpm) || 0);
+    var dur = bpm > 0 ? Math.min(6, Math.max(1.1, 60 / (bpm * 8))) : 5.5;
+    spec.style.setProperty('--ekg-dur', dur.toFixed(2) + 's');
+  }
+  function poll() {
+    fetch('/api/v1/vitals', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (v) { if (v) apply(v); })
+      .catch(function () {});
+  }
+  poll();
+  setInterval(poll, 15000);
+  document.body.addEventListener('sse-refresh', poll);
+})();
+
+/* ---------- mobile drawer ---------- */
+(function () {
+  var rail = document.getElementById('rail');
+  var scrim = document.getElementById('rail-scrim');
+  var btn = document.getElementById('menu-btn');
+  if (!btn) return;
+  function close() { rail.classList.remove('open'); scrim.classList.remove('show'); }
+  btn.addEventListener('click', function () {
+    rail.classList.add('open'); scrim.classList.add('show');
+  });
+  scrim.addEventListener('click', close);
+})();
+
+/* ---------- global directive composer ---------- */
+(function () {
+  var panel = document.getElementById('composer');
+  var scrim = document.getElementById('composer-scrim');
+  var openBtn = document.getElementById('composer-open');
+  function open() {
+    panel.classList.add('open'); scrim.classList.add('show');
+    panel.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { document.getElementById('composer-body').focus(); }, 250);
+  }
+  function close() {
+    panel.classList.remove('open'); scrim.classList.remove('show');
+    panel.setAttribute('aria-hidden', 'true');
+  }
+  if (openBtn) openBtn.addEventListener('click', open);
+  document.getElementById('composer-close').addEventListener('click', close);
+  scrim.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') close();
+  });
+  window.__openComposer = open;
+})();
+
+/* ---------- command palette ---------- */
+(function () {
+  var wrap = document.getElementById('palette-wrap');
+  var input = document.getElementById('palette-input');
+  var list = document.getElementById('palette-list');
+  var agents = [];
+  try { agents = JSON.parse(document.getElementById('palette-data').textContent) || []; } catch (e) {}
+
+  var entries = [
+    { label: 'Overview', href: '/', kind: 'page' },
+    { label: 'Organism — living view', href: '/organism', kind: 'page' },
+    { label: 'Work board', href: '/tasks', kind: 'page' },
+    { label: 'Deliverables', href: '/deliverables', kind: 'page' },
+    { label: 'Habitat — the real repo', href: '/habitat', kind: 'page' },
+    { label: 'Economy — cost vs value', href: '/economy', kind: 'page' },
+    { label: 'Chat', href: '/chat', kind: 'page' },
+    { label: 'Escalations', href: '/escalations', kind: 'page' },
+    { label: 'Approvals — tool-call sign-off', href: '/approvals', kind: 'page' },
+    { label: 'Messages', href: '/messages', kind: 'page' },
+    { label: 'Evolution — learning curve', href: '/evolution', kind: 'page' },
+    { label: 'Lineage — family tree', href: '/lineage', kind: 'page' },
+    { label: 'Ecosystem', href: '/ecosystem', kind: 'page' },
+    { label: 'Roster — org chart', href: '/org', kind: 'page' },
+    { label: 'Audit log', href: '/audit', kind: 'page' },
+    { label: 'Settings', href: '/settings', kind: 'page' },
+    { label: 'Issue a directive', action: 'composer', kind: 'action' },
+  ];
+  agents.forEach(function (a) {
+    entries.push({ label: a.name + ' — ' + a.role, href: '/agent/' + a.id, kind: 'agent' });
+    entries.push({ label: 'Chat with ' + a.name, href: '/chat?with=' + a.id, kind: 'chat' });
+  });
+
+  var sel = 0, shown = [];
+  function render(q) {
+    q = (q || '').trim().toLowerCase();
+    shown = entries.filter(function (e) { return !q || e.label.toLowerCase().indexOf(q) !== -1; }).slice(0, 12);
+    if (sel >= shown.length) sel = Math.max(0, shown.length - 1);
+    list.innerHTML = '';
+    if (!shown.length) {
+      var d = document.createElement('div');
+      d.className = 'palette-empty';
+      d.textContent = 'Nothing matches — try a page or agent name.';
+      list.appendChild(d);
+      return;
+    }
+    shown.forEach(function (e, i) {
+      var it = document.createElement('div');
+      it.className = 'palette-item' + (i === sel ? ' sel' : '');
+      var lbl = document.createElement('span'); lbl.textContent = e.label;
+      var kind = document.createElement('span'); kind.className = 'pi-kind'; kind.textContent = e.kind;
+      it.appendChild(lbl); it.appendChild(kind);
+      it.addEventListener('click', function () { go(e); });
+      it.addEventListener('mousemove', function () { sel = i; paint(); });
+      list.appendChild(it);
+    });
+  }
+  function paint() {
+    var items = list.querySelectorAll('.palette-item');
+    items.forEach(function (it, i) { it.classList.toggle('sel', i === sel); });
+  }
+  function go(e) {
+    close();
+    if (e.action === 'composer') { window.__openComposer && window.__openComposer(); return; }
+    window.location.href = e.href;
+  }
+  function open() {
+    wrap.classList.add('open');
+    input.value = ''; sel = 0; render('');
+    setTimeout(function () { input.focus(); }, 30);
+  }
+  function close() { wrap.classList.remove('open'); }
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      wrap.classList.contains('open') ? close() : open();
+    } else if (e.key === 'Escape') { close(); }
+  });
+  input.addEventListener('input', function () { sel = 0; render(input.value); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(shown.length - 1, sel + 1); paint(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
+    else if (e.key === 'Enter' && shown[sel]) { e.preventDefault(); go(shown[sel]); }
+  });
+  wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
+})();
+
+/* ---------- live channel: SSE toasts + refresh events ----------
+   One SSE connection per page. Toasts for the moments that matter; a
+   throttled `sse-refresh` event on <body> that any htmx panel can subscribe
+   to (hx-trigger="..., sse-refresh from:body"). Fixed slow polling stays as
+   the no-SSE fallback; EventSource reconnects on its own after drops. */
+(function () {
+  if (!window.EventSource) return;
+  var stack = document.createElement('div');
+  stack.className = 'toast-stack';
+  document.body.appendChild(stack);
+
+  function toast(icon, text, href, tone) {
+    var t = document.createElement(href ? 'a' : 'div');
+    t.className = 'toast toast-' + (tone || 'info');
+    if (href) t.href = href;
+    var i = document.createElement('span');
+    i.className = 'toast-icon';
+    i.textContent = icon;
+    var s = document.createElement('span');
+    s.textContent = text;
+    t.appendChild(i); t.appendChild(s);
+    stack.appendChild(t);
+    while (stack.children.length > 4) stack.removeChild(stack.firstChild);
+    requestAnimationFrame(function () { t.classList.add('show'); });
+    setTimeout(function () {
+      t.classList.remove('show');
+      setTimeout(function () { t.remove(); }, 700);
+    }, 8000);
+  }
+
+  var lastRefresh = 0;
+  function refresh() {
+    var now = Date.now();
+    if (now - lastRefresh < 2500) return;
+    lastRefresh = now;
+    document.body.dispatchEvent(new CustomEvent('sse-refresh'));
+  }
+
+  var TOAST_KINDS = { born: 1, fired: 1, evolved: 1, promoted: 1, demoted: 1 };
+  var es = new EventSource('/events');
+  es.addEventListener('lifecycle', function (e) {
+    var d = JSON.parse(e.data);
+    if (TOAST_KINDS[d.kind]) {
+      toast(d.icon, d.text, '/organism',
+            d.kind === 'fired' ? 'danger' : (d.kind === 'born' ? 'ok' : 'info'));
+    }
+    refresh();
+  });
+  es.addEventListener('escalation', function (e) {
+    var d = JSON.parse(e.data);
+    toast('🚨', d.sender + ' escalated: ' + (d.subject || d.snippet),
+          '/escalations', 'danger');
+    refresh();
+  });
+  es.addEventListener('chat', function (e) {
+    var d = JSON.parse(e.data);
+    if (d.from_agent && window.location.pathname !== '/chat') {
+      toast('💬', d.sender + ': ' + (d.subject || d.snippet), '/chat', 'info');
+    }
+    refresh();
+  });
+  es.addEventListener('deliverable', function (e) {
+    var d = JSON.parse(e.data);
+    toast('📦', d.agent + ' shipped ' + d.name, '/artifact/' + d.id, 'ok');
+    refresh();
+  });
+  es.addEventListener('approval', function (e) {
+    var d = JSON.parse(e.data);
+    toast('✋', d.agent + ' requests approval for ' + d.tool, '/approvals', 'warn');
+    refresh();
+  });
+  es.addEventListener('turn', function () { refresh(); });
+})();
+</script>
+</body>
+</html>

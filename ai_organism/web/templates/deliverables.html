@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Deliverables{% endblock %}
+{% block nav_deliverables %}class="active"{% endblock %}
+{% block body %}
+<div class="page-header animate-in">
+  <div class="eyebrow">Observe · shipped</div>
+  <h1>Deliverables</h1>
+  <p>Finished work your company shipped — files frozen at task closure, ready to read or download.</p>
+</div>
+
+<div class="stats-grid animate-in stagger-1">
+  <div class="stat-card"><div class="stat-value">{{ stats.files }}</div><div class="stat-label">Files</div><div class="stat-icon">📦</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.tasks }}</div><div class="stat-label">Tasks shipped</div><div class="stat-icon">✅</div></div>
+  <div class="stat-card"><div class="stat-value">{{ stats.bytes | filesizeformat }}</div><div class="stat-label">Total size</div><div class="stat-icon">💾</div></div>
+</div>
+
+{% if artifacts %}
+<div class="animate-in stagger-2">
+  <table class="data-table">
+    <thead><tr><th>File</th><th>Task</th><th>By</th><th>Size</th><th>When</th><th></th></tr></thead>
+    <tbody>
+    {% for a in artifacts %}
+    <tr>
+      <td><a href="/artifact/{{ a.id }}">{{ a.name }}</a></td>
+      <td><a href="/task/{{ a.task_id }}" style="color: var(--sub);">{{ titles.get(a.task_id, a.task_id) | short(60) }}</a></td>
+      <td>{{ ui.agent_link(a.agent_id, names) }}</td>
+      <td>{{ a.size_bytes | filesizeformat }}</td>
+      <td class="mono" style="font-size: 0.72rem;">{{ a.created_ts | short(19) }}</td>
+      <td><a href="/artifact/{{ a.id }}/download">⬇ download</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state animate-in stagger-2">
+  <div class="empty-icon">📦</div>
+  <div>Nothing shipped yet.</div>
+  <div class="muted" style="margin-top: 0.3rem; font-size: 0.8rem;">
+    When an agent closes a task with <code>artifacts=&lt;files&gt;</code>, the files land here.
+    Tip: ask for deliverables in your directive — "produce the plan as plan.md".
+  </div>
+</div>
+{% endif %}
+{% endblock %}

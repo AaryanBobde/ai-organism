@@ -1,0 +1,25 @@
+{# Shared UI helpers. Import with: {% import "_macros.html" as ui %} #}
+
+{# Render an agent reference by name (linked), not its raw UUID.
+   `aid` may be None/empty, which renders as the Founder. `names` is the
+   id -> {name, role, status} map injected into every page context. #}
+{% macro agent_link(aid, names) -%}
+  {%- if aid -%}
+    {%- set info = names.get(aid) -%}
+    {%- if info -%}
+      <a href="/agent/{{ aid }}" title="{{ aid }}">{{ info.name }}{% if info.status and info.status != 'active' %} <span class="muted">({{ info.status }})</span>{% endif %}</a>
+    {%- else -%}
+      <a href="/agent/{{ aid }}" title="{{ aid }}" class="mono">{{ aid[:8] }}…</a>
+    {%- endif -%}
+  {%- else -%}
+    <span class="founder-tag">Founder</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# Plain (unlinked) agent name, e.g. for compact cells. #}
+{% macro agent_name(aid, names) -%}
+  {%- if aid -%}
+    {%- set info = names.get(aid) -%}
+    {{- info.name if info else (aid[:8] ~ "…") -}}
+  {%- else -%}Founder{%- endif -%}
+{%- endmacro %}
