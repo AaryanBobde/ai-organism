@@ -298,14 +298,75 @@ class ResolvedBackend:
         return (self.provider.id, self.model, self.base_url, self.api_key)
 
 
+def _env_first(names: tuple[str, ...]) -> str:
+    import os
+    for n in names:
+        v = os.environ.get(n, "").strip()
+        if v:
+            return _ollama_url(v) if n == "OLLAMA_HOST" else v
+    return ""
+
+
+def _ollama_url(host: str) -> str:
+    """OLLAMA_HOST is written for the server: "0.0.0.0" (listen everywhere) or
+    "127.0.0.1:11434". Turn it into an address a client can call."""
+    scheme, sep, rest = host.partition("://")
+    if not sep:
+        scheme, rest = "http", host
+    rest = rest.rstrip("/")
+    name, _, port = rest.partition(":") if not rest.startswith("[") else (rest, "", "")
+    if name in ("", "0.0.0.0"):
+        name = "127.0.0.1"
+    if not port and not sep and not name.startswith("["):
+        port = "11434"
+    return f"{scheme}://{name}{':' + port if port else ''}"
+
+
+def local_programs_allowed(db_path: Path | None) -> bool:
+    """May this company start programs on this machine?
+
+    The account-based providers do, on the machine owner's account. Playground
+    visitors must not get that, so it follows the switch that already keeps
+    their agents from running code. Unreadable config means no.
+    """
+    if db_path is None:
+        return True
+    from ..config import may_run_code
+    return may_run_code(db_path.parent.parent)
+
+
+def _env_key(provider: Provider, base_url: str, db_path: Path | None) -> str:
+    """The provider's key from the environment.
+
+    On a playground that key is the host's. It may serve a visitor's company at
+    the provider's own address, never at an address the visitor typed in.
+    """
+    import os
+    from ..config import is_hosted
+    if not provider.key_env:
+        return ""
+    if (db_path is not None and is_hosted(db_path.parent.parent)
+            and base_url.rstrip("/") != provider.base_url.rstrip("/")):
+        return ""
+    return os.environ.get(provider.key_env, "")
+
+
+def _permitted(provider: Provider, db_path: Path | None) -> Provider:
+    if provider.kind == "cli" and not local_programs_allowed(db_path):
+        return UNCONFIGURED
+    return provider
+
+
 def resolve_provider(provider_id: str) -> ResolvedBackend:
     """Resolve a provider from its registry defaults + its env key (no DB)."""
     import os
     provider = get_provider(provider_id) or UNCONFIGURED
     api_key = os.environ.get(provider.key_env, "") if provider.key_env else ""
     return ResolvedBackend(
-        provider=provider, model=provider.default_model,
-        base_url=provider.base_url, api_key=api_key, source="named",
+        provider=provider,
+        model=_env_first(provider.model_env) or provider.default_model,
+        base_url=_env_first(provider.base_url_env) or provider.base_url,
+        api_key=api_key, source="named",
     )
 
 
@@ -321,12 +382,16 @@ def resolve_for_form(
     per-provider key store → env key. Lets the UI list models / test a
     provider before the settings are saved, and gives model tiers their keys.
     """
-    p = get_provider(provider) or UNCONFIGURED
+    p = _permitted(get_provider(provider) or UNCONFIGURED, db_path)
     key = api_key or ""
-    model = p.default_model
+    model = _env_first(p.model_env) or p.default_model
+    url = _env_first(p.base_url_env) or p.base_url
     if db_path:
         saved = load_llm_settings(db_path)
         if saved and saved.provider == p.id:
+            # Same address as the running company uses. Sending the saved key to
+            # whatever OPENAI_BASE_URL points at would hand it to someone else.
+            url = saved.base_url or p.base_url
             if saved.api_key and not key:
                 key = saved.api_key
             # A tier with no explicit model must run on the model the founder
@@ -337,11 +402,11 @@ def resolve_for_form(
                 model = saved.model
         if not key:
             key = load_provider_key(db_path, p.id)
-    if not key and p.key_env:
-        key = os.environ.get(p.key_env, "")
+    if not key:
+        key = _env_key(p, base_url or url, db_path)
     return ResolvedBackend(
         provider=p, model=model,
-        base_url=(base_url or p.base_url), api_key=key, source="form",
+        base_url=(base_url or url), api_key=key, source="form",
     )
 
 
@@ -370,13 +435,18 @@ def resolve_backend(
         else:
             source, provider_id, settings = "default", default_backend, None
 
-    provider = get_provider(provider_id) or UNCONFIGURED
+    provider = _permitted(get_provider(provider_id) or UNCONFIGURED, db_path)
 
-    model = (settings.model if settings and settings.model else "") or provider.default_model
-    base_url = (settings.base_url if settings and settings.base_url else "") or provider.base_url
+    # Saved settings are explicit, so env vars only fill in when there are none.
+    env_model = _env_first(provider.model_env) if settings is None else ""
+    env_url = _env_first(provider.base_url_env) if settings is None else ""
+    model = ((settings.model if settings and settings.model else "")
+             or env_model or provider.default_model)
+    base_url = ((settings.base_url if settings and settings.base_url else "")
+                or env_url or provider.base_url)
     api_key = (settings.api_key if settings and settings.api_key else "")
-    if not api_key and provider.key_env:
-        api_key = os.environ.get(provider.key_env, "")
+    if not api_key:
+        api_key = _env_key(provider, base_url, db_path)
 
     return ResolvedBackend(
         provider=provider, model=model, base_url=base_url,

@@ -1,21 +1,23 @@
 """Software-IT pack — code/repo workflows inside the agent's workspace.
 
-All filesystem touches are sandboxed via the `pack_path` helper.
-The tools run fully offline (no network, no `git` binary) while presenting the
-same interface as a real software workflow, so a production pack can swap in
-live implementations without changing how agents call them.
+All filesystem touches are sandboxed via the `pack_path` helper. `tests.run`
+runs the real tests. `repo.commit` and `pr.draft` are offline stand-ins: they
+only write notes, and are replaced by the real git tools once a habitat
+repository is connected.
 
 Tools:
   * `repo.snapshot path=.`        — list files (recursively) under a workspace dir.
   * `repo.commit msg=... files=…` — appends a record to `.ai_organism/commits.jsonl`.
   * `pr.draft title=... body=...` — writes `prs/<n>.md` and indexes it.
   * `lint.check path=...`         — flags long-line / TODO offenses for a file.
-  * `tests.run path=...`          — discovers `test_*.py` and records the run
-                                    (offline-safe: no test process is spawned).
+  * `tests.run path=...`          — runs the tests (pytest, or unittest when
+                                    pytest is not installed).
 """
 from __future__ import annotations
 
 import json
+import re
+import shlex
 
 from ..agent.tools import Tool, ToolContext, ToolResult
 from ._common import append_jsonl, pack_path, read_jsonl
@@ -45,7 +47,7 @@ async def _repo_snapshot(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
 
 
 async def _repo_commit(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
-    msg = args.get("msg") or args.get("_pos", "")
+    msg = args.get("msg") or args.get("message") or args.get("_pos", "")
     if not msg:
         return ToolResult(False, "missing 'msg'")
     files = [f.strip() for f in (args.get("files") or "").split(",") if f.strip()]
@@ -102,22 +104,58 @@ async def _lint_check(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     return ToolResult(False, "\n".join(issues[:50]))
 
 
+_PASSED_RE = re.compile(r"\b(\d+) passed\b")
+_RAN_RE = re.compile(r"^Ran (\d+) tests?", re.MULTILINE)
+
+
 async def _tests_run(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
+    """Run the tests for real.
+
+    This used to count ``test_*.py`` files and answer "ok", which taught agents
+    that untested code had passed its tests.
+    """
     rel = args.get("path") or args.get("_pos") or "."
     target, err = pack_path(ctx, rel if rel != "." else "")
     if err:
         return err
     if target is None or not target.exists():
         return ToolResult(False, f"no such path: {rel}")
-    log, err = pack_path(ctx, ".ai_organism/test_runs.jsonl")
-    if err:
-        return err
-    discovered = sum(1 for p in target.rglob("test_*.py")) if target.is_dir() else (
-        1 if target.name.startswith("test_") and target.suffix == ".py" else 0
-    )
-    record = {"path": rel, "discovered": discovered, "by": ctx.agent_id, "result": "offline"}
-    append_jsonl(log, record)
-    return ToolResult(True, f"tests.run: discovered {discovered} test file(s) under {rel} (offline)")
+    if not getattr(ctx, "shell_tools_enabled", True):
+        return ToolResult(False, "tests were NOT run: this company is not allowed "
+                                 "to run code (shell_tools_enabled=false)")
+    from ..agent.shell_policy import have_pytest
+    from ..tasks.proof import record_run
+    from ..tasks.verify import run_verify_cmd
+    ws = ctx.paths.workspace_dir(ctx.agent_id)
+    # Run where a person would: in the project folder, so its modules import.
+    here = target if target.is_dir() else target.parent
+    if here != ws and here.name.lower() in ("test", "tests"):
+        here = here.parent
+    where = target.relative_to(here).as_posix()
+    if have_pytest():
+        argv = ["python", "-m", "pytest", "-q", "--rootdir=.",
+                "-p", "no:cacheprovider", where]
+    elif target.is_file():
+        argv = ["python", "-m", "unittest", where]
+    else:
+        argv = ["python", "-m", "unittest", "discover", "-s", where, "-t", "."]
+    cmd = shlex.join(argv)
+    res = await run_verify_cmd(cmd=cmd, workspace=ws, cwd=here,
+                               timeout=float(getattr(ctx, "verify_timeout", 60.0)))
+    m = _PASSED_RE.search(res.output) or _RAN_RE.search(res.output)
+    count = int(m.group(1)) if m else 0
+    if res.ok and count:
+        record_run(ctx.paths, ctx.agent_id, cmd, tests=count)
+        return ToolResult(True, f"{count} test(s) passed\n{res.output}")
+    if res.ok or "no tests ran" in res.output:
+        return ToolResult(False, f"no tests found under {rel}. Name test files "
+                                 "test_*.py and test functions test_*.")
+    return ToolResult(False, f"tests FAILED\n{res.output}")
+
+
+def _tests_auto_ok(ctx: ToolContext, args: dict[str, str]) -> bool:
+    from ..agent.shell_policy import runs_without_approval
+    return runs_without_approval("python -m pytest", getattr(ctx, "shell_auto_approve", None))
 
 
 _ROLES: dict[str, str] = {
@@ -176,7 +214,8 @@ def build() -> Pack:
             Tool("repo.commit",   _repo_commit,   "Record a commit log entry. Args: msg=..., files=a.py,b.py"),
             Tool("pr.draft",      _pr_draft,      "Draft a PR. Args: title=..., body=..."),
             Tool("lint.check",    _lint_check,    "Lint a single file. Args: path=<rel>"),
-            Tool("tests.run",     _tests_run,     "Discover & log a test run. Args: path=<rel?>"),
+            Tool("tests.run",     _tests_run,     "Run the tests in your workspace and see the output. Args: path=<rel?>",
+                 requires_approval=True, auto_approve=_tests_auto_ok),
         ],
     )
 

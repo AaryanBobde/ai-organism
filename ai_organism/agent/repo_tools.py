@@ -70,7 +70,9 @@ def habitat_config_dict(company_cfg, db_path=None) -> dict:
             token = load_provider_key(db_path, GITHUB_TOKEN_PROVIDER)
         except Exception:  # noqa: BLE001 — fall back to token_env
             token = ""
+    from ..config import is_hosted
     return {
+        "hosted": db_path is not None and is_hosted(Path(db_path).parent.parent),
         "token": token,
         "enabled": bool(getattr(hab, "enabled", False)),
         "remote": str(getattr(hab, "remote", "") or ""),
@@ -96,6 +98,8 @@ def _enabled(cfg: dict) -> str | None:
         return "no habitat configured (set habitat.enabled + habitat.remote in company.yaml)"
     if not (cfg.get("remote") or "").strip():
         return "habitat.remote is empty — point it at a git URL or local path"
+    if cfg.get("hosted") and not cfg["remote"].strip().startswith("https://"):
+        return "a hosted company can only use a repository with an https:// address"
     return None
 
 
@@ -117,6 +121,8 @@ def _token(cfg: dict) -> str:
     stored = (cfg.get("token") or "").strip()
     if stored:
         return stored
+    if cfg.get("hosted"):
+        return ""  # GITHUB_TOKEN here is the host's; a visitor chose the address
     env = (cfg.get("token_env") or "").strip()
     return os.environ.get(env, "") if env else ""
 
@@ -137,6 +143,9 @@ def _git_env(cwd: Path) -> dict[str, str]:
     from .builtin_tools import _shell_env
     home = cwd.parent if (cwd / ".git").exists() else cwd
     env = _shell_env(home)
+    # The agent can write files in HOME, so git must not read its settings there.
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["XDG_CONFIG_HOME"] = os.devnull
     env["GIT_TERMINAL_PROMPT"] = "0"  # never hang waiting for credentials
     env["GIT_ASKPASS"] = "echo"       # auth failures fail fast instead
     env["GCM_INTERACTIVE"] = "Never"
@@ -153,7 +162,9 @@ async def run_git(
     """Run one git command (argv-only, no shell). Returns (ok, output)."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "git", *argv, cwd=str(cwd), env=_git_env(cwd),
+            # Two settings that make git start programs; these win over any file.
+            "git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+            *argv, cwd=str(cwd), env=_git_env(cwd),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
     except (OSError, NotImplementedError, FileNotFoundError) as e:

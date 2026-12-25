@@ -113,6 +113,7 @@ class LocalOpenAIBackend:
             prompt_tokens=int(usage.get("prompt_tokens") or _approx_tokens(req.system) +
                               sum(_approx_tokens(m.get("content", "")) for m in req.messages)),
             output_tokens=int(usage.get("completion_tokens") or _approx_tokens(text)),
+            truncated=(data.get("choices") or [{}])[0].get("finish_reason") == "length",
             raw=data,
         )
 

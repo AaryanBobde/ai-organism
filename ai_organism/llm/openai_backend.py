@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import os
+import re
 
 import httpx
 
 from .gateway import LLMRequest, LLMResponse
+
+
+_REASONING_RE = re.compile(r"^(o\d|gpt-5)")
 
 
 class OpenAIBackend:
@@ -59,6 +63,10 @@ class OpenAIBackend:
             "max_tokens": req.max_tokens,
             "temperature": req.temperature,
         }
+        if "api.openai.com" in self.base_url and _REASONING_RE.match(self.model):
+            # OpenAI's reasoning models reject both of these parameters.
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+            payload.pop("temperature")
         if "generativelanguage.googleapis.com" in self.base_url:
             # Gemini thinking models reason inside max_tokens; low effort
             # keeps the visible reply (and its tool calls) from being starved,
@@ -82,5 +90,6 @@ class OpenAIBackend:
             text=text,
             prompt_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
+            truncated=data["choices"][0].get("finish_reason") == "length",
             raw=data,
         )

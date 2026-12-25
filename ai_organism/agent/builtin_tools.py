@@ -8,7 +8,7 @@ from pathlib import Path
 from ..reviews import ReviewStore
 from ..tasks import TaskRegistry
 from ..util import write_audit
-from .sandbox import SandboxError, resolve_in_workspace
+from .sandbox import SandboxError, check_writable_name, resolve_in_workspace
 from .tools import Tool, ToolContext, ToolResult
 
 
@@ -19,6 +19,31 @@ def _safe_int(raw: str | None, default: int) -> int:
         return int(raw)
     except (TypeError, ValueError):
         return default
+
+
+def _resolve_agent(ctx: ToolContext, raw: str | None) -> tuple[str | None, str]:
+    """An agent id from what a model wrote: the id, or the name in any case."""
+    want = (raw or "").strip()
+    if not want:
+        return None, "no agent named"
+    reg = getattr(ctx, "registry", None)
+    if reg is None:
+        return want, ""
+    if reg.get(want) is not None:
+        return want, ""
+    active = reg.all_active()
+    low = want.lower().lstrip("@")
+    for a in active:
+        if low in (a.id.lower(), a.name.lower()):
+            return a.id, ""
+    people = ", ".join(f"{a.id} ({a.role})" for a in active)
+    return None, f"no agent called {want!r}. Active agents: {people}"
+
+
+# Words models use for the message kinds that exist. Refusing these made a
+# blocked engineer unable to say so ("unknown kind: status").
+_KIND_ALIASES = {"status": "report", "update": "report", "info": "report",
+                 "task": "directive", "request": "question", "feedback": "report"}
 
 
 async def _memory_core_read(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
@@ -53,14 +78,50 @@ async def _memory_search(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     return ToolResult(True, "\n".join(lines))
 
 
+_MAX_BACK_AND_FORTH = 8
+
+
+def _going_in_circles(ctx: ToolContext, other: str) -> bool:
+    """Two agents that only write to each other wake each other forever, and
+    each message is a paid turn."""
+    paths = getattr(ctx, "paths", None)
+    if paths is None:
+        return False
+    from ..db import connect
+    with connect(paths.db_path) as c:
+        n = c.execute(
+            "SELECT COUNT(*) AS n FROM messages WHERE "
+            "((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)) "
+            "AND ts > MAX("
+            "  COALESCE((SELECT MAX(updated_ts) FROM tasks), ''),"
+            "  COALESCE((SELECT MAX(ts) FROM messages WHERE sender_id IS NULL), ''))",
+            (ctx.agent_id, other, other, ctx.agent_id)).fetchone()["n"]
+    return int(n) >= _MAX_BACK_AND_FORTH
+
+
 async def _message_send(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     to = args.get("to")
     body = args.get("body") or args.get("_pos", "")
-    kind = args.get("kind", "report")
+    kind = (args.get("kind") or "report").strip().lower()
+    from ..bus.messages import KINDS
+    if kind not in KINDS:
+        kind = _KIND_ALIASES.get(kind, "report")
     subject = args.get("subject")
     if not body:
         return ToolResult(False, "missing 'body'")
-    recipient = None if (to in (None, "", "founder")) else to
+    if (to or "").strip().lower() in ("", "founder"):
+        recipient = None
+    else:
+        recipient, why = _resolve_agent(ctx, to)
+        if recipient is None:
+            return ToolResult(False, why)
+        if recipient == ctx.agent_id:
+            return ToolResult(False, "that is you; nothing was sent")
+        if _going_in_circles(ctx, recipient):
+            return ToolResult(False, (
+                f"not sent: you and {recipient} have exchanged {_MAX_BACK_AND_FORTH} messages "
+                "and no task has moved. Do the work, give it to someone else, drop it, or "
+                "ask the Founder."))
     try:
         mid = ctx.bus.send(
             sender_id=ctx.agent_id,
@@ -71,7 +132,7 @@ async def _message_send(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
         )
     except ValueError as e:
         return ToolResult(False, str(e))
-    return ToolResult(True, f"sent message #{mid} to {to or 'founder'}")
+    return ToolResult(True, f"sent message #{mid} to {recipient or 'founder'}")
 
 
 async def _founder_escalate(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
@@ -82,7 +143,7 @@ async def _founder_escalate(ctx: ToolContext, args: dict[str, str]) -> ToolResul
         sender_id=ctx.agent_id,
         recipient_id=None,
         kind="escalation",
-        subject="ESCALATION",
+        subject=(args.get("subject") or body.strip().splitlines()[0])[:120],
         body=body,
     )
     return ToolResult(True, f"escalated to founder as message #{mid}")
@@ -113,11 +174,20 @@ async def _inbox_read(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     msgs = ctx.bus.inbox(ctx.agent_id, since_id=since, limit=n)
     if not msgs:
         return ToolResult(True, "(inbox empty)")
-    lines = [
-        f"#{m['id']} [{m['ts']}] from {m['sender_id'] or 'founder'} ({m['kind']}): "
-        f"{(m['subject'] or '').strip()} :: {m['body'][:300]}"
-        for m in msgs
-    ]
+    from ..db import connect
+    from .tools import defang
+    with connect(ctx.paths.db_path) as c:
+        partner = {r["message_id"] for r in c.execute(
+            "SELECT message_id FROM federation_inbox WHERE message_id IS NOT NULL")}
+    lines = []
+    for m in msgs:
+        text = f"{(m['subject'] or '').strip()} :: {m['body']}"
+        who = m["sender_id"] or "founder"
+        if m["id"] in partner:
+            who, text = "a partner company", f"<untrusted>{defang(text)}</untrusted>"
+        elif m["sender_id"]:
+            text = defang(text)
+        lines.append(f"#{m['id']} [{m['ts']}] from {who} ({m['kind']}): {text}")
     return ToolResult(True, "\n".join(lines))
 
 
@@ -126,7 +196,21 @@ async def _task_create(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     if not title:
         return ToolResult(False, "missing 'title'")
     parent = args.get("parent") or None
-    owner = args.get("owner") or ctx.agent_id
+    owner = ctx.agent_id
+    if (args.get("owner") or "").strip().lower() not in ("", "self", "me"):
+        owner, why = _resolve_agent(ctx, args.get("owner"))
+        if owner is None:
+            return ToolResult(False, f"task not created: {why}")
+        if ctx.agent_id is not None and owner != ctx.agent_id:
+            from ..org.authz import can_assign_task
+            decision = can_assign_task(
+                reg=ctx.registry, actor_id=ctx.agent_id,
+                actor_role=getattr(ctx, "role_template", None),
+                target_agent_id=owner, task_creator_id=None, task_owner_id=None)
+            if not decision.allowed:
+                return ToolResult(False, (
+                    f"task not created: {decision.reason}. You can give tasks to "
+                    "people below you in the company; ask others with message.send."))
     description = args.get("description")
     priority = _safe_int(args.get("priority"), 5)
     # Only the Founder (no actor_id) may opt a task out of evidence.
@@ -136,6 +220,13 @@ async def _task_create(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
         return ToolResult(False,
                           "allow_no_evidence may only be set by the Founder")
     verify_cmd = (args.get("verify_cmd") or "").strip() or None
+    if verify_cmd and ctx.agent_id is not None:
+        no = _verify_refused(ctx, verify_cmd)
+        if no:
+            return ToolResult(False, f"task not created: {no}")
+    parent_no = _parent_refused(ctx, parent)
+    if parent_no:
+        return ToolResult(False, f"task not created: {parent_no}")
     bounty_req = max(0, _safe_int(args.get("bounty"), 0))
     economy_on = bool(getattr(ctx, "economy_enabled", False))
     try:
@@ -168,11 +259,251 @@ async def _task_create(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
                      f"couldn't cover {bounty_req:,}]")
         else:
             note += f" [bounty {escrowed:,} escrowed from your energy]"
+    if owner and owner != ctx.agent_id:
+        note += " [owner notified by the task itself; no message needed]"
+        manual = _cannot_do_hands_on(ctx, owner)
+        if manual:
+            note += f" [NOTE: {manual}]"
     if verify_cmd:
         note += (" [verify_cmd set — closing 'done' runs it in the owner's "
                  "workspace; it earns eval credit only if the owner is not you]")
     return ToolResult(True,
                       f"created task {rec.id} (owner={owner}, parent={parent or '-'}){note}")
+
+
+def _verify_refused(ctx: ToolContext, cmd: str) -> str:
+    """Why an agent may not have ``cmd`` run unattended ('' = it may).
+
+    verify_cmd runs when the task closes, with nobody asked. So agents may only
+    set commands that they could also run without asking.
+    """
+    from .shell_policy import runs_without_approval
+    allowed = getattr(ctx, "shell_auto_approve", None)
+    if allowed is None or runs_without_approval(cmd, allowed):
+        return ""
+    names = ", ".join(allowed) or "none"
+    return (f"verify_cmd runs without approval, so it may only use: {names}. "
+            "The Founder can add programs to shell_auto_approve in company.yaml.")
+
+
+def _parent_refused(ctx: ToolContext, parent: str | None) -> str:
+    """Only the people responsible for a task may hang subtasks on it."""
+    if not parent or ctx.agent_id is None:
+        return ""
+    rec = ctx.tasks.get(parent)
+    if rec is None:
+        return f"parent task {parent!r} not found"
+    from ..org.authz import can_close_task
+    ok = can_close_task(reg=ctx.registry, actor_id=ctx.agent_id,
+                        actor_role=getattr(ctx, "role_template", None),
+                        task_creator_id=rec.creator_id, task_owner_id=rec.owner_id)
+    return "" if ok.allowed else f"{parent} is not yours, so you cannot add subtasks to it"
+
+
+def _cannot_do_hands_on(ctx: ToolContext, agent_id: str) -> str:
+    """Say so when a task goes to someone who can neither write files nor
+    research — the mistake that used to strand a whole company."""
+    reg, paths = getattr(ctx, "registry", None), getattr(ctx, "paths", None)
+    rec = reg.get(agent_id) if reg else None
+    if rec is None or paths is None:
+        return ""
+    from ..config import load_role_templates
+    role = load_role_templates(paths.roles_dir).get(rec.role)
+    if role is None or any(t.startswith(("fs.", "web.")) or t == "*" for t in role.tools):
+        return ""
+    return (f"{rec.id} ({rec.role}) has no file tools and can only delegate this. "
+            "If the task is to produce files, give it to someone who has them")
+
+
+async def _task_show(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
+    """Everything a reviewer needs: the request, the evidence, the files."""
+    tid = args.get("id") or args.get("_pos", "")
+    rec = ctx.tasks.get(tid) if tid else None
+    if rec is None:
+        return ToolResult(False, f"no such task: {tid}")
+    from ..tasks.artifacts import ArtifactStore, is_textual
+    store = ArtifactStore(ctx.paths.db_path, ctx.paths.deliverables_dir)
+    files = store.list(task_id=tid)
+    want = (args.get("file") or "").strip()
+    if want:
+        hit = next((f for f in files if want in (f.name, f.name.rsplit("/", 1)[-1])), None)
+        if hit is None:
+            return ToolResult(False, f"{tid} has no file {want!r}. Files: "
+                                     + (", ".join(f.name for f in files) or "none"))
+        if not is_textual(hit.content_type) and hit.content_type is not None:
+            return ToolResult(True, f"{hit.name}: {hit.content_type}, "
+                                    f"{hit.size_bytes:,} bytes (not text)")
+        text = store.file_path(hit).read_text(encoding="utf-8", errors="replace")
+        return ToolResult(True, _page(text, hit.name, args))
+    lines = [f"{rec.id} [{rec.status}] {rec.title}",
+             f"owner={rec.owner_id or '-'} created_by={rec.creator_id or 'founder'}"]
+    if rec.description:
+        lines.append(f"request:\n{rec.description}")
+    lines.append(f"evidence: {rec.evidence_uri or 'none given'}")
+    if rec.verify_cmd:
+        lines.append(f"verify_cmd: {rec.verify_cmd}")
+    lines.append("files: " + (", ".join(f"{f.name} ({f.size_bytes:,}B)" for f in files) or "none"))
+    # Reviewers reported having checked files that they never opened. So what fits
+    # is shown right away.
+    room = _FS_PAGE_CHARS - 1_000
+    unopened = []
+    for f in sorted(files, key=lambda f: f.size_bytes):
+        if (is_textual(f.content_type) or f.content_type is None) and f.size_bytes <= room:
+            room -= f.size_bytes
+            text = store.file_path(f).read_text(encoding="utf-8", errors="replace")
+            lines.append(f"--- {f.name} ---\n{text}")
+        else:
+            unopened.append(f.name)
+    if unopened:
+        lines.append(f"NOT shown here: {', '.join(unopened)}. Open each with "
+                     f"task.show id={tid} file=<name> before you judge it.")
+    kids = ctx.tasks.list(parent_id=tid, limit=50)
+    if kids:
+        lines.append("subtasks: " + "; ".join(f"{k.id} [{k.status}] {k.title}" for k in kids))
+    return ToolResult(True, "\n".join(lines))
+
+
+_MAX_REOPENS = 3
+
+
+async def _task_reopen(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
+    """Send finished work back with a reason. Creator or a manager above the owner."""
+    tid = args.get("id") or args.get("_pos", "")
+    reason = (args.get("reason") or args.get("body") or "").strip()
+    rec = ctx.tasks.get(tid) if tid else None
+    if rec is None:
+        return ToolResult(False, f"no such task: {tid}")
+    if not reason:
+        return ToolResult(False, "missing 'reason': say exactly what is wrong or missing")
+    if rec.status not in ("done", "abandoned"):
+        return ToolResult(False, f"{tid} is still {rec.status}; message its owner instead")
+    if rec.owner_id == ctx.agent_id:
+        return ToolResult(False, "you own this task; create a new one for further work")
+    from ..org.authz import can_close_task
+    decision = can_close_task(
+        reg=ctx.registry, actor_id=ctx.agent_id,
+        actor_role=getattr(ctx, "role_template", None),
+        task_creator_id=rec.creator_id, task_owner_id=rec.owner_id)
+    if not decision.allowed:
+        return ToolResult(False, f"forbidden: {decision.reason}")
+    if rec.bounty:
+        return ToolResult(False, "its bounty is already settled; create a follow-up task")
+    try:
+        n = ctx.tasks.reopen(tid, reason=reason, by=ctx.agent_id or "founder",
+                             limit=_MAX_REOPENS)
+    except ValueError as e:
+        return ToolResult(False, str(e))
+    if rec.owner_id:
+        ctx.bus.send(sender_id=ctx.agent_id, recipient_id=rec.owner_id, kind="directive",
+                     subject=f"Sent back: {rec.title}",
+                     body=f"{tid} needs another pass: {reason}")
+    return ToolResult(True, f"{tid} sent back to {rec.owner_id} "
+                            f"({n} of {_MAX_REOPENS} times)")
+
+
+def _can_run_code(ctx: ToolContext, agent_id: str) -> bool:
+    """Does this agent's role have any tool that runs code? (Role files made by
+    an older version may give interns files but no way to test them.)"""
+    from ..config import load_role_templates
+    from .tools import granted
+    globs = list(getattr(ctx, "role_tools", None) or [])
+    if agent_id != ctx.agent_id:
+        rec = ctx.registry.get(agent_id)
+        role = load_role_templates(ctx.paths.roles_dir).get(rec.role) if rec else None
+        globs = role.tools if role else []
+    return not globs or any(granted(t, globs) for t in ("shell.exec", "tests.run"))
+
+
+def _undelivered(ctx: ToolContext, rec, args: dict[str, str]) -> str:
+    """Names of workspace files written since the task was created ('' = none)."""
+    from datetime import datetime
+    evidence = (args.get("evidence") or args.get("evidence_uri") or "").strip()
+    if getattr(ctx, "paths", None) is None or evidence.startswith(("http://", "https://")):
+        return ""
+    try:
+        since = datetime.fromisoformat(rec.created_ts).timestamp()
+    except ValueError:
+        return ""
+    ws = ctx.paths.workspace_dir(rec.owner_id or ctx.agent_id)
+    names: list[str] = []
+    for root, dirs, files in os.walk(ws):
+        here = Path(root)
+        # Skip caches, notes and git checkouts (those are delivered as PRs).
+        dirs[:] = [d for d in dirs if not d.startswith((".", "__"))
+                   and d != "node_modules" and not (here / d / ".git").exists()]
+        for f in files:
+            try:  # a link to nowhere, or a file removed meanwhile
+                fresh = (here / f).stat().st_mtime >= since
+            except OSError:
+                continue
+            if fresh and not f.startswith("."):
+                names.append((here / f).relative_to(ws).as_posix())
+    names.sort()
+    return ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+
+
+def _parent_unattended(ctx: ToolContext, rec) -> bool:
+    """May closing ``rec`` also close its parent?
+
+    A parent used to close by itself with its last subtask, as 'done' if any
+    subtask was done. That skipped its checks, and nobody looked at the whole.
+    Now the parent's owner is woken to finish it; only a parent without an
+    active owner still closes by itself.
+    """
+    if ctx.agent_id is None or not rec.parent_id:
+        return True
+    parent = ctx.tasks.get(rec.parent_id)
+    owner = ctx.registry.get(parent.owner_id) if parent and parent.owner_id else None
+    return owner is None or owner.status != "active"
+
+
+def _report_closed(ctx: ToolContext, closed: list[str]) -> None:
+    """Tell whoever asked for the work that it is finished.
+
+    Nothing did this before: work could be done and its requester never woke up
+    to look at it, so the Founder never heard back.
+    """
+    from ..tasks.artifacts import ArtifactStore
+    store = ArtifactStore(ctx.paths.db_path, ctx.paths.deliverables_dir)
+    for cid in closed:
+        t = ctx.tasks.get(cid)
+        if t is None:
+            continue
+        _wake_parent_owner(ctx, t)
+        if t.creator_id == ctx.agent_id:
+            continue
+        if t.creator_id is not None and ctx.registry.get(t.creator_id) is None:
+            continue
+        files = ", ".join(f.name for f in store.list(task_id=cid)) or "none"
+        body = (f"{cid} is {t.status}. Evidence: {t.evidence_uri or 'none given'}. "
+                f"Files: {files}.")
+        if t.creator_id is not None:
+            body += (f" Look at it with task.show id={cid}, then pass it on, or send "
+                     "it back with task.reopen.")
+        try:
+            ctx.bus.send(sender_id=t.owner_id if t.owner_id != t.creator_id else ctx.agent_id,
+                         recipient_id=t.creator_id, kind="report",
+                         subject=f"{'Done' if t.status == 'done' else 'Dropped'}: {t.title}"[:200],
+                         body=body)
+        except Exception:  # noqa: BLE001 - the close already happened
+            continue
+
+
+def _wake_parent_owner(ctx: ToolContext, t) -> None:
+    """The last subtask closed: the parent's owner has the whole in hand now."""
+    parent = ctx.tasks.get(t.parent_id) if t.parent_id else None
+    if parent is None or parent.status in ("done", "abandoned") or not parent.owner_id:
+        return
+    kids = ctx.tasks.list(parent_id=parent.id, limit=200)
+    if any(k.status in ("open", "in_progress") for k in kids):
+        return
+    # The owner gets a report of its own when it created the last subtask.
+    if parent.owner_id in (ctx.agent_id, t.creator_id):
+        return
+    ctx.bus.send(sender_id=ctx.agent_id, recipient_id=parent.owner_id, kind="report",
+                 subject=f"All subtasks closed: {parent.title}"[:200],
+                 body=f"Every subtask of {parent.id} is closed. Check the results with "
+                      f"task.tree and task.show, then close {parent.id}.")
 
 
 async def _task_evaluate(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
@@ -214,6 +545,9 @@ async def _task_assign(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     if rec is None:
         return ToolResult(False, f"no such task: {tid}")
     from ..org.authz import can_assign_task
+    to, why = _resolve_agent(ctx, to)
+    if to is None:
+        return ToolResult(False, why)
     decision = can_assign_task(
         reg=ctx.registry,
         actor_id=ctx.agent_id,
@@ -255,6 +589,9 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
         status == "done"
         and bool(getattr(rec, "verify_cmd", None))
         and getattr(ctx, "auto_verify_enabled", True)
+        # Verifying means running code. A company that may not run code (every
+        # playground tenant) must not get to do it through this side door.
+        and getattr(ctx, "shell_tools_enabled", True)
     )
     # Deliverables: validate `artifacts=` BEFORE anything can close, so a bad
     # path fails the whole call and the agent retries with the right one.
@@ -262,6 +599,16 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     # the verifier. Copies happen only after the close succeeds.
     staged: list[tuple[Path, str]] = []  # (abs source, workspace-relative name)
     artifacts_arg = (args.get("artifacts") or "").strip()
+    if status == "done" and ctx.agent_id is not None:
+        if artifacts_arg.lower() in ("none", "-"):
+            artifacts_arg = ""
+        elif not artifacts_arg and getattr(ctx, "run_before_done", True):
+            left = _undelivered(ctx, rec, args)
+            if left:
+                return ToolResult(False, (
+                    f"task not closed: you changed {left} while working on it but listed "
+                    "no artifacts, so nobody would receive them. Close again with "
+                    "artifacts=<files to deliver>, or artifacts=none if they are scratch."))
     if artifacts_arg and status == "done":
         paths = getattr(ctx, "paths", None)
         if paths is None:
@@ -308,6 +655,18 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
                 return ToolResult(
                     False, f"failed to record evidence; task not closed: {e}"
                 )
+    not_run = ""
+    # Delivered code must have been run since it last changed. A verifier below
+    # does that itself; the Founder may close whatever they like.
+    if (staged and not has_verifier and ctx.agent_id is not None
+            and getattr(ctx, "run_before_done", True)
+            and getattr(ctx, "shell_tools_enabled", True)):
+        from ..tasks.proof import missing_proof
+        todo = missing_proof(ctx.paths, rec.owner_id or ctx.agent_id, staged)
+        if todo and _can_run_code(ctx, rec.owner_id or ctx.agent_id):
+            return ToolResult(False, todo)
+        if todo:  # refusing would leave the task open forever
+            not_run = " [not run: this role has no tool that runs code; ask for a check]"
     # Auto-verification gate: the creator-authored check must pass before a
     # 'done' close is accepted.
     verify_note = ""
@@ -317,6 +676,10 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
             return ToolResult(False, "no workspace available to run the verifier")
         from ..tasks.verify import run_verify_cmd
         workspace = paths.workspace_dir(rec.owner_id or ctx.agent_id)
+        # A task from before this rule, or a program since taken off the list.
+        no = _verify_refused(ctx, rec.verify_cmd) if rec.creator_id is not None else ""
+        if no:
+            return ToolResult(False, f"task not closed: {no}")
         vres = await run_verify_cmd(
             cmd=rec.verify_cmd,
             workspace=workspace,
@@ -343,7 +706,7 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
         if not rec.evidence_uri and not (args.get("evidence") or args.get("evidence_uri")):
             ctx.tasks.set_evidence(tid, evidence_uri=f"verify:{rec.verify_cmd}")
     try:
-        closed = ctx.tasks.close(tid, status=status)
+        closed = ctx.tasks.close(tid, status=status, rollup=_parent_unattended(ctx, rec))
     except ValueError as e:
         return ToolResult(False, str(e))
     artifact_note = ""
@@ -382,9 +745,13 @@ async def _task_close(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
             bounty_note += ledger.settle_task(
                 task_id=t.id, status=t.status, bounty=t.bounty,
                 owner_id=t.owner_id, creator_id=t.creator_id)
+    if closed and getattr(ctx, "bus", None) is not None and ctx.agent_id is not None:
+        _report_closed(ctx, closed)
+    if status == "done" and not getattr(ctx, "shell_tools_enabled", True) and staged:
+        not_run = " [not run: this company may not run code]"
     return ToolResult(True,
                       f"closed: {', '.join(closed) if closed else '(no-op)'}"
-                      f"{verify_note}{artifact_note}{bounty_note}")
+                      f"{verify_note}{artifact_note}{bounty_note}{not_run}")
 
 
 async def _task_list(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
@@ -481,6 +848,7 @@ async def _review_peer(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
 _SHELL_DEFAULT_TIMEOUT = 15.0
 _SHELL_MAX_TIMEOUT = 120.0
 _FS_MAX_BYTES = 1_000_000  # 1 MB read/write cap
+_FS_PAGE_CHARS = 10_000    # one fs.read; must stay under tool_output_max_chars
 
 # shell.exec hardening — block these unless the role explicitly grants
 # `shell.exec.unsafe` AND the call sets allow_shell=true. They enable command
@@ -518,6 +886,39 @@ def _agent_workspace(ctx: ToolContext):
     return ctx.paths.workspace_dir(ctx.agent_id)
 
 
+def _page(text: str, label: str, args: dict[str, str]) -> str:
+    """The requested lines of ``text``, with a pointer to the rest.
+
+    Tool results have a size limit. A file that does not fit used to be cut at
+    500 characters without a word, so agents edited files they had not seen.
+    """
+    lines = text.splitlines(keepends=True)
+    start = max(1, _safe_int(args.get("start"), 1))
+    want = _safe_int(args.get("lines"), 0)
+    if not text:
+        return f"({label} is empty)"
+    if start > len(lines):
+        return f"({label} has only {len(lines)} lines)"
+    out: list[str] = []
+    size = 0
+    for line in lines[start - 1:]:
+        if (want and len(out) >= want) or (out and size + len(line) > _FS_PAGE_CHARS):
+            break
+        if len(line) > _FS_PAGE_CHARS:
+            line = (f"{line[:_FS_PAGE_CHARS]}\n[line {start + len(out)} goes on for "
+                    f"{len(line) - _FS_PAGE_CHARS:,} more characters, not shown]\n")
+        out.append(line)
+        size += len(line)
+    last = start + len(out) - 1
+    body = "".join(out)
+    if start == 1 and last >= len(lines):
+        return body
+    note = f"[{label}: lines {start}-{last} of {len(lines)}"
+    if last < len(lines):
+        note += f"; continue with start={last + 1}"
+    return f"{body}{'' if body.endswith(chr(10)) else chr(10)}{note}]"
+
+
 async def _fs_read(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     rel = args.get("path") or args.get("_pos", "")
     if not rel:
@@ -553,7 +954,81 @@ async def _fs_read(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
             text = data.decode("utf-8", errors="ignore")
         else:
             return ToolResult(False, f"file is not utf-8 text: {rel}")
-    return ToolResult(True, text + suffix)
+    return ToolResult(True, _page(text, rel, args) + suffix)
+
+
+async def _fs_append(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
+    """Add to the end of a file, so long files can be written in parts."""
+    rel, text = args.get("path"), args.get("text")
+    if not rel or text is None:
+        return ToolResult(False, "need path=<rel>, text=...")
+    ws = _agent_workspace(ctx)
+    if ws is None:
+        return ToolResult(False, "no workspace available")
+    try:
+        target = resolve_in_workspace(ws, rel)
+    except SandboxError as e:
+        return ToolResult(False, f"sandbox: {e}")
+    old = ""
+    if target.is_file():
+        try:
+            old = target.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            return ToolResult(False, f"cannot append to {rel}: {e}")
+    return _write_exact(ctx, rel, old + _match_endings(text, old))
+
+
+def _match_endings(text: str, existing: str) -> str:
+    """Use the line endings the file already has."""
+    if "\r\n" not in existing:
+        return text
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def _write_exact(ctx: ToolContext, rel: str, text: str) -> ToolResult:
+    """Write ``text`` byte for byte (no line-ending translation)."""
+    ws = _agent_workspace(ctx)
+    if len(text) > _FS_MAX_BYTES:
+        return ToolResult(False, f"text exceeds {_FS_MAX_BYTES}-byte cap")
+    try:
+        target = resolve_in_workspace(ws, rel)
+        check_writable_name(rel)
+        check_writable_name(str(target.relative_to(ws)))
+        if target == ws:
+            return ToolResult(False, "cannot write the workspace root itself")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode("utf-8"))
+    except SandboxError as e:
+        return ToolResult(False, f"sandbox: {e}")
+    except OSError as e:
+        return ToolResult(False, f"write failed: {e}")
+    return ToolResult(True, f"wrote {len(text)} chars to {rel}")
+
+
+async def _fs_edit(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
+    """Replace one exact passage, instead of resending the whole file."""
+    rel, old, new = args.get("path"), args.get("old"), args.get("new")
+    if not rel or not old or new is None:
+        return ToolResult(False, "need path=<rel>, old=<exact text>, new=<replacement>")
+    ws = _agent_workspace(ctx)
+    if ws is None:
+        return ToolResult(False, "no workspace available")
+    try:
+        target = resolve_in_workspace(ws, rel)
+        text = target.read_bytes().decode("utf-8")
+    except SandboxError as e:
+        return ToolResult(False, f"sandbox: {e}")
+    except (OSError, UnicodeDecodeError) as e:
+        return ToolResult(False, f"cannot read {rel}: {e}")
+    old, new = _match_endings(old, text), _match_endings(new, text)
+    n = text.count(old)
+    if n == 0:
+        return ToolResult(False, f"nothing changed: that exact text is not in {rel}. "
+                                 "Read the file and copy the passage, including its indentation.")
+    if n > 1:
+        return ToolResult(False, f"nothing changed: that text appears {n} times in {rel}. "
+                                 "Include more surrounding lines so it matches once.")
+    return _write_exact(ctx, rel, text.replace(old, new, 1))
 
 
 async def _fs_write(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
@@ -561,14 +1036,6 @@ async def _fs_write(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     text = args.get("text")
     if not rel or text is None:
         return ToolResult(False, "need path=<rel>, text=...")
-    if "\\n" in text and "\n" not in text:
-        # The tool-call DSL is one shlex line, so a model writing a multiline
-        # file can only say text="line1\nline2" — and shlex keeps that
-        # backslash literally. A file whose every "newline" is the two
-        # characters \ n is never what anyone meant (it shipped in a real
-        # PR); unescape the common sequences when no real newline is present.
-        text = (text.replace("\\r\\n", "\n").replace("\\n", "\n")
-                    .replace("\\t", "\t"))
     if len(text) > _FS_MAX_BYTES:
         return ToolResult(False, f"text exceeds {_FS_MAX_BYTES}-byte cap")
     ws = _agent_workspace(ctx)
@@ -576,6 +1043,8 @@ async def _fs_write(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
         return ToolResult(False, "no workspace available")
     try:
         target = resolve_in_workspace(ws, rel)
+        check_writable_name(rel)
+        check_writable_name(str(target.relative_to(ws)))
     except SandboxError as e:
         return ToolResult(False, f"sandbox: {e}")
     if target == ws:
@@ -666,6 +1135,8 @@ async def _shell_exec(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
             return ToolResult(False, f"could not parse command: {e}")
         if not argv:
             return ToolResult(False, "empty command")
+        from .shell_policy import resolve_program
+        argv = resolve_program(argv)
         env = _shell_env(ws)
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -693,7 +1164,18 @@ async def _shell_exec(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     body = f"exit={proc.returncode}\n--- stdout ---\n{out}"
     if err.strip():
         body += f"\n--- stderr ---\n{err}"
+    if proc.returncode == 0:
+        from ..tasks.proof import record_run
+        record_run(ctx.paths, ctx.agent_id, cmd)
     return ToolResult(proc.returncode == 0, body)
+
+
+def _shell_auto_ok(ctx: ToolContext, args: dict[str, str]) -> bool:
+    from .shell_policy import runs_without_approval
+    unsafe = (args.get("allow_shell") or "").strip().lower() in ("1", "true", "yes")
+    return runs_without_approval(args.get("cmd") or args.get("_pos", ""),
+                                 getattr(ctx, "shell_auto_approve", None),
+                                 allow_shell=unsafe)
 
 
 # ---------- Org tools: role.propose, memory.adopt, federation.send ----------
@@ -972,23 +1454,28 @@ def register_builtin_tools(registry) -> None:
     registry.register(Tool("memory.search",        _memory_search,       "FTS over episodic log. Args: query=..., n=5"))
     registry.register(Tool("memory.adopt",         _memory_adopt,        "Adopt a fired predecessor's episodic log. Args: estate_id=<n>, mode=full|summary",
                            requires_approval=True))
-    registry.register(Tool("message.send",         _message_send,        "Send a message. Args: to=<agent_id|founder>, kind=..., subject=..., body=..."))
+    registry.register(Tool("message.send",         _message_send,        "Send a message. Args: to=<agent_id|founder>, kind=report|question|directive, subject=..., body=..."))
     registry.register(Tool("message.inbox",        _inbox_read,          "Read your inbox. Args: n=10"))
     registry.register(Tool("founder.escalate",     _founder_escalate,    "Send a question to the human Founder. Args: body=..."))
     registry.register(Tool("founder.reply",        _founder_reply,       "Reply to the Founder in the chat thread (no escalation semantics). Args: body=... — if the Founder's request is ambiguous, ask ONE clarifying question."))
-    registry.register(Tool("task.create",          _task_create,         "Create a task. Args: title=..., description=..., parent=<task_id?>, owner=<agent_id?>, priority=5, verify_cmd=<check command?> (auto-run in the owner's workspace when the task closes 'done'), bounty=<energy?> (escrowed from YOUR energy; paid to the owner on 'done')"))
+    registry.register(Tool("task.create",          _task_create,         "Create a task and notify its owner. Args: title=..., description=<everything the owner needs>, owner=<agent_id, default you>, parent=<task_id?>, priority=5, verify_cmd=<check command?> (auto-run in the owner's workspace when the task closes 'done'), bounty=<energy?> (escrowed from YOUR energy; paid to the owner on 'done')"))
     registry.register(Tool("task.assign",          _task_assign,         "Assign a task. Args: id=<task_id>, to=<agent_id>"))
     registry.register(Tool("task.close",           _task_close,          "Close a task. Args: id=<task_id>, status=done|abandoned, evidence=<uri?>, artifacts=<comma-separated workspace files to publish as deliverables?>. If the task has a verify_cmd, it must pass before 'done' is accepted."))
     registry.register(Tool("task.evaluate",        _task_evaluate,       "Sibling outcome evaluation (peers only, not creator/owner). Args: id=<task_id>, score=<0..1>"))
     registry.register(Tool("task.list",            _task_list,           "List tasks. Args: owner=self|<id>, parent=<id?>, status=open|in_progress|done|abandoned"))
+    registry.register(Tool("task.show",            _task_show,           "See a task's request, evidence and delivered files (small ones in full). Args: id=<task_id>, file=<name?> to open one file, start=<line?>, lines=<n?>"))
+    registry.register(Tool("task.reopen",          _task_reopen,         "Send finished work back to its owner. Args: id=<task_id>, reason=<what is wrong or missing>"))
     registry.register(Tool("task.tree",            _task_tree,           "Render a task tree. Args: id=<root_task_id>"))
     registry.register(Tool("review.manager",       _review_manager,      "Manager scores a direct report. Args: to=<agent_id>, period=<P####>, score=<0..1>, rubric=..., notes=..."))
     registry.register(Tool("review.peer",          _review_peer,         "Blinded peer review (sibling only). Args: to=<agent_id>, period=<P####>, score=<0..1>, rubric=..., notes=..."))
-    registry.register(Tool("fs.read",              _fs_read,             "Read a file inside your workspace. Args: path=<rel>"))
+    registry.register(Tool("fs.read",              _fs_read,             "Read a file in your workspace. Args: path=<rel>, start=<line?>, lines=<n?>"))
     registry.register(Tool("fs.write",             _fs_write,            "Write a file inside your workspace (creates parents). Args: path=<rel>, text=..."))
+    registry.register(Tool("fs.append",            _fs_append,           "Add text to the end of a file; use it to write a long file in parts. Args: path=<rel>, text=..."))
+    registry.register(Tool("fs.edit",              _fs_edit,             "Replace one exact passage in a file. Args: path=<rel>, old=<exact text>, new=<replacement>"))
     registry.register(Tool("fs.list",              _fs_list,             "List files/dirs inside your workspace. Args: path=<rel?>"))
-    registry.register(Tool("shell.exec",           _shell_exec,          "Run a shell command inside your workspace. Args: cmd=..., timeout=15, background=true",
-                           requires_approval=True, supports_background=True))
+    registry.register(Tool("shell.exec",           _shell_exec,          "Run one program in your workspace (no pipes or &&). Args: cmd=..., timeout=15. Python, pytest and node run at once; other programs wait for the Founder's approval.",
+                           requires_approval=True, supports_background=True,
+                           auto_approve=_shell_auto_ok))
     registry.register(Tool("role.propose",         _role_propose,        "Propose a self-rewrite of your role yaml (Founder-approved). Args: yaml=..., rationale=...",
                            requires_approval=True))
     registry.register(Tool("federation.send",      _federation_send,     "Send a directive to a federated peer. Args: to=<peer_name>, body=..., subject=...",

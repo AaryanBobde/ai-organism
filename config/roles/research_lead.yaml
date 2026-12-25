@@ -1,21 +1,17 @@
 role: research_lead
 rank: 4
 system_prompt_template: prompts/base.j2
+description: "Owns research questions and whether answers are supported."
 authority:
-  can_assign_to:
-  - researcher
-  can_review:
-  - researcher
+  can_assign_to: ["researcher"]
+  can_review: ["researcher"]
   can_propose_promotion: true
   budget_tokens_per_day: 200000
 tools:
-- memory.*
-- message.*
-- task.*
-- review.*
-- role.propose
-- web.*
-kpis:
-- outcomes
-- reports_growth
-- peer_review
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+  - "review.*"
+  - "role.propose"
+  - "web.*"
+kpis: [outcomes, reports_growth, peer_review]

@@ -230,12 +230,21 @@ class Scheduler:
                           WHERE m.recipient_id = a.id
                             AND m.id > COALESCE(s.last_seen_message_id, 0)
                        ) AS unread,
+                       -- Tasks the agent could work on now: not those waiting
+                       -- for a subtask somebody has, nor those it was set aside from
+                       -- (see _note_progress) unless they changed since.
                        (SELECT COUNT(*) FROM tasks t
                           WHERE t.owner_id = a.id
                             AND t.status IN ('open','in_progress')
+                            AND t.updated_ts > COALESCE(p.value, '')
+                            AND NOT EXISTS (
+                                SELECT 1 FROM tasks k JOIN agents o ON o.id = k.owner_id
+                                 WHERE k.parent_id = t.id AND o.status = 'active'
+                                   AND k.status IN ('open','in_progress'))
                        ) AS open_tasks
                   FROM agents a
                   LEFT JOIN scheduler_state s ON s.agent_id = a.id
+                  LEFT JOIN runtime_state p ON p.key = 'parked:' || a.id
                  WHERE a.status='active'
                 """
             ).fetchall()
@@ -411,6 +420,7 @@ class Scheduler:
                 role_template=agent.role,
                 evidence_required=getattr(runtime, "_evidence_required", False),
                 shell_tools_enabled=getattr(runtime, "_shell_tools_enabled", True),
+                shell_auto_approve=getattr(runtime, "_shell_auto_approve", []),
             )
             try:
                 result = await tool.fn(ctx, job.args)
@@ -477,6 +487,7 @@ class Scheduler:
             )
             return None
         if result is not None:
+            self._note_progress(agent, result)
             # Record the heartbeat here (not in run()) so the CLI `run` loop —
             # which drives tick() directly and is what the dashboard launches —
             # also feeds the vital-signs sparkline.
@@ -488,6 +499,71 @@ class Scheduler:
             # the daily throttle says one is due.
             await self.maybe_brief()
         return result
+
+    # ---- stalled agents ----
+
+    # Successful calls that do not move a task forward: looking around, and
+    # talking about the task instead of working on it.
+    _NOT_PROGRESS = ("memory.", "message.", "founder.", "task.list", "task.show",
+                     "task.tree", "fs.read", "fs.list", "jobs.", "playbook.", "genome.",
+                     "skill.search", "review.")
+
+    def _note_progress(self, agent: Agent, result: dict) -> None:
+        """Set an agent aside when its turns stop achieving anything.
+
+        An agent with an open task is scheduled again and again. When it cannot
+        move the task (missing access, waiting for an approval) that meant paying
+        for the same "still blocked" reply until the token budget ran out. After
+        ``stall_turns`` such turns it now waits for mail or a task change, and
+        whoever gave it the task hears about it once.
+        """
+        limit = int(getattr(self.runtime, "_stall_turns", 0) or 0)
+        aid = agent.record.id
+        if limit <= 0:
+            return
+        outputs = result.get("tool_outputs") or []
+        waiting = any(o.get("queued") for o in outputs)
+        moved = any(o.get("ok") and not o["tool"].startswith(self._NOT_PROGRESS)
+                    for o in outputs)
+        owned = result.get("owned_tasks") or []
+        try:
+            # Mail woke it, or it got something done: it is in play again.
+            if moved or result.get("had_mail"):
+                self.control.set(f"parked:{aid}", None)
+            if moved or not owned:
+                self.control.set(f"stalled:{aid}", None)
+                return
+            n = int(self.control.get(f"stalled:{aid}") or 0) + 1
+            if waiting and len(owned) == 1:
+                n = limit  # nothing else to do until the Founder decides
+            self.control.set(f"stalled:{aid}", str(n))
+            if n < limit:
+                return
+            self.control.set(f"stalled:{aid}", None)
+            self.control.set(f"parked:{aid}",
+                             datetime.now(timezone.utc).isoformat(timespec="microseconds"))
+            if waiting:
+                return  # the Founder's decision arrives as mail and wakes it
+            tasks = ", ".join(result["owned_tasks"])
+            # Whoever asked for the work can unblock it or give it to someone
+            # else; the manager only when that is the Founder or the agent.
+            with connect(self.paths.db_path) as c:
+                row = c.execute("SELECT creator_id FROM tasks WHERE id=?",
+                                (result["owned_tasks"][0],)).fetchone()
+            asker = row["creator_id"] if row else None
+            to = asker if asker and asker != aid else agent.record.manager_id
+            self.runtime.bus.send(
+                sender_id=aid, recipient_id=to, kind="report",
+                subject=f"{agent.record.name} is stuck on {tasks}",
+                body=(f"No progress in {n} turns, so {aid} is waiting. Last words: "
+                      f"{(result.get('prose') or '(none)')[:600]}\n"
+                      "To get it moving: answer with message.send, or give the task to "
+                      "someone who can do it with task.assign."))
+            with connect(self.paths.db_path) as c:
+                write_audit(c, event="agent.parked", actor_id=aid,
+                            payload={"tasks": result["owned_tasks"], "turns": n})
+        except Exception:  # noqa: BLE001 - bookkeeping must never break a turn
+            logger.debug("stall check failed (continuing)", exc_info=True)
 
     # ---- autonomous period close (the evolutionary cycle) ----
 

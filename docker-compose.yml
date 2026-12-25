@@ -12,7 +12,7 @@ services:
   ai-organism-init:
     # One-shot: create config + DB + a seeded org on first boot of an empty volume.
     build: .
-    image: ai-organism:1.2.0
+    image: ai-organism:1.3.0
     container_name: ai-organism-init
     restart: "no"
     environment:
@@ -24,7 +24,7 @@ services:
 
   ai-organism-dashboard:
     build: .
-    image: ai-organism:1.2.0
+    image: ai-organism:1.3.0
     container_name: ai-organism-dashboard
     restart: unless-stopped
     depends_on:
@@ -46,7 +46,7 @@ services:
       retries: 3
 
   ai-organism-scheduler:
-    image: ai-organism:1.2.0
+    image: ai-organism:1.3.0
     container_name: ai-organism-scheduler
     restart: unless-stopped
     depends_on:

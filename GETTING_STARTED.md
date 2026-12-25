@@ -158,6 +158,35 @@ before running any `ai-organism` command.
 | `local`  | OpenAI-compatible local servers (LM Studio, vLLM, llama.cpp, Ollama `/v1`) | `AI_ORGANISM_LOCAL_BASE_URL`, `AI_ORGANISM_LOCAL_MODEL` |
 | `ollama` | Native Ollama API | `AI_ORGANISM_LOCAL_BASE_URL`, `AI_ORGANISM_LOCAL_MODEL` |
 
+### Use your Claude or ChatGPT account
+
+If you pay for Claude or ChatGPT, you can use that plan instead of an API key.
+The app does this by running the vendor's own command-line tool, which you sign
+in to yourself:
+
+| Account | Set up once | Then |
+|---------|-------------|------|
+| Claude  | Install [Claude Code](https://code.claude.com/docs), run `claude`, sign in | `AI_ORGANISM_BACKEND=claude-cli` |
+| ChatGPT | `npm i -g @openai/codex`, run `codex login`, choose ChatGPT | `AI_ORGANISM_BACKEND=codex-cli` |
+
+Or choose the account in the dashboard under Settings. Optional variables:
+`AI_ORGANISM_CLAUDE_MODEL` (`sonnet`, `opus`, `haiku`), `AI_ORGANISM_CODEX_MODEL`,
+`AI_ORGANISM_CLAUDE_BIN` / `AI_ORGANISM_CODEX_BIN` (path to the program) and
+`AI_ORGANISM_CLI_TIMEOUT` (seconds, default 600).
+
+Good to know:
+
+- There is no login page inside AI Organism, on purpose. Anthropic does not let
+  other apps offer Claude login or handle its credentials
+  ([its rules](https://code.claude.com/docs/en/legal-and-compliance)). Signing in
+  to the unmodified tool yourself is fine.
+- It is for running your own company on your own machine. If other people use
+  your company, use an API key. Playground visitors never get these providers.
+- Every turn counts against your plan's limits, and a company uses several turns
+  per request. Vendors can change what plans cover.
+- If `ANTHROPIC_API_KEY` is set, Claude Code may bill that key instead of using
+  your plan. Unset it if you want the plan.
+
 **Google Gemini (free tier):**
 
 ```powershell
@@ -332,7 +361,11 @@ memory:                         # core-memory size limits (characters)
   core_hard_cap: 8000
 
 hitl_enabled: true              # ask before risky tool calls (see below)
-evidence_required: false        # require proof to mark a task "done"
+shell_auto_approve: [python, python3, pytest, node]   # run without asking
+shell_tools_enabled: true       # false = agents run no code at all
+run_before_done: true           # code must have been run before it is delivered
+evidence_required: true         # require proof to mark a task "done"
+stall_turns: 2                  # set a stuck agent aside after this many turns
 ```
 
 Every value has a sensible default, so you only set what you want to change.
@@ -341,11 +374,12 @@ Every value has a sensible default, so you only set what you want to change.
 
 ## 10. Advanced features
 
-These are off by default — turn them on when you need them.
+Most of these are off by default — turn them on when you need them.
 
 ### Human-in-the-loop (HITL) approvals
-High-impact tools (`shell.exec`, `federation.send`, `role.propose`, `memory.adopt`)
-can be held for your approval before they run:
+High-impact tools (`federation.send`, `role.propose`, `memory.adopt`, and any
+program not listed in `shell_auto_approve`) wait for your approval before they
+run:
 
 ```powershell
 ai-organism approval list           # see pending tool calls

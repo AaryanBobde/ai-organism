@@ -24,6 +24,21 @@ def _is_within(child: Path, parent: Path) -> bool:
         return False
 
 
+def check_writable_name(rel: str) -> None:
+    """Refuse to write git's own files.
+
+    Settings in ``.git/config`` or ``~/.gitconfig`` name programs that git
+    starts, so an agent that may write files but not run code could still run
+    any command on the next ``repo.status``. The repo tools manage these files.
+    """
+    for part in Path(rel.replace("\\", "/")).parts:
+        # Windows treats ".git ", ".git." and the short name as ".git".
+        name = part.split(":")[0].rstrip(". ").lower()
+        if name in (".git", "git~1", ".gitconfig"):
+            raise SandboxError(f"{rel!r}: git's own files cannot be written directly; "
+                               "use the repo.* tools")
+
+
 def resolve_in_workspace(workspace: Path, rel: str) -> Path:
     """Resolve `rel` (which may contain `/`, `..`, or be absolute) under
     `workspace`. Raise `SandboxError` if the resolved path escapes.

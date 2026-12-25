@@ -262,24 +262,29 @@ def test_fs_write_then_read_roundtrip(workspace: Paths) -> None:
     assert out.ok and out.output == "hi there"
 
 
-def test_fs_write_unescapes_literal_newlines(workspace: Paths) -> None:
-    """The tool-call DSL is one shlex line, so models write multiline files
-    as text="line1\\nline2" — shlex keeps the backslash. A real PR shipped
-    with literal \\n in it; fs.write now unescapes when no real newline is
-    present, and leaves genuinely multi-line text alone."""
+def test_literal_newlines_are_unescaped_only_in_the_one_line_spelling(workspace: Paths) -> None:
+    """In the one-line spelling models can only write a multi-line file as
+    text="line1\\nline2". A real PR shipped with literal \\n in it, so the
+    parser unescapes there. fs.write itself writes what it is given: a one-line
+    script such as print("a\\nb") must keep its backslash."""
+    from ai_organism.agent.tools import parse_tool_calls
     reg, name_to_id, _ = _seeded(workspace)
     bab = name_to_id["Babbage"]
     ctx = _ctx(workspace, bab)
     fs_write = _get_tool("fs.write")
 
-    res = asyncio.run(fs_write.fn(
-        ctx, {"path": "docs/plan.md", "text": r"# Plan\n\n- step one\n\t- sub"}))
+    (_, args), = parse_tool_calls(
+        r'<tool_call>fs.write path="docs/plan.md" text="# Plan\n\n- step one\n\t- sub"</tool_call>')
+    res = asyncio.run(fs_write.fn(ctx, args))
     assert res.ok
     got = (workspace.workspace_dir(bab) / "docs" / "plan.md").read_text()
     assert got == "# Plan\n\n- step one\n\t- sub"
 
     # Text that already contains real newlines is written verbatim —
     # a literal backslash-n in it is presumed intentional.
+    one_line = r'print("a\nb")'
+    assert asyncio.run(fs_write.fn(ctx, {"path": "x.py", "text": one_line})).ok
+    assert (workspace.workspace_dir(bab) / "x.py").read_text() == one_line
     mixed = "real\nnewline with a literal \\n kept"
     res = asyncio.run(fs_write.fn(ctx, {"path": "docs/mixed.md", "text": mixed}))
     assert res.ok

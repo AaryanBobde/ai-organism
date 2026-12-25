@@ -1,14 +1,13 @@
 role: marketer
 rank: 5
 system_prompt_template: prompts/base.j2
+description: "Writes copy for a specific reader."
 authority:
   budget_tokens_per_day: 150000
 tools:
-- memory.*
-- message.*
-- task.*
-- review.*
-- web.*
-kpis:
-- outcomes
-- manager_review
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+  - "review.*"
+  - "web.*"
+kpis: [outcomes, manager_review]

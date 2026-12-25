@@ -621,7 +621,32 @@ def run(
             "set AI_ORGANISM_BACKEND and the provider's key env var.")
         raise typer.Exit(2)
     console.print(f"[cyan]running scheduler[/] backend={gw.backend_name} turns={turns}")
-    asyncio.run(_drive_scheduler(sched, turns=turns, wait_for_work=wait_for_work))
+    from .db import connect
+    with connect(p.db_path) as c:
+        seen = c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM messages").fetchone()["n"]
+    try:
+        asyncio.run(_drive_scheduler(sched, turns=turns, wait_for_work=wait_for_work))
+    finally:
+        _print_founder_mail(p, since_id=seen)
+
+
+def _print_founder_mail(p, *, since_id: int) -> None:
+    """What agents told the Founder during this run.
+
+    The run log shows only the start of each agent's private notes, so an answer
+    or a question for the Founder went unseen unless they opened the dashboard.
+    """
+    from rich.markup import escape
+    from .db import connect
+    with connect(p.db_path) as c:
+        rows = c.execute(
+            "SELECT sender_id, kind, subject, body FROM messages "
+            "WHERE recipient_id IS NULL AND id > ? ORDER BY id", (since_id,)).fetchall()
+    for r in rows:
+        tag = "needs you" if r["kind"] == "escalation" else "to you"
+        console.print(f"\n[bold green]✉ {r['sender_id']} {tag}[/]"
+                      + (f" [bold]{escape(r['subject'])}[/]" if r["subject"] else ""))
+        console.print(escape(r["body"]))
 
 
 @app.command()

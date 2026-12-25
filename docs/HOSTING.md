@@ -152,5 +152,5 @@ per-rank **model tiers** — from the dashboard's Settings page once you're in.
 3. Visit `/playground/healthz` (playground) or `/healthz` (private) — both
    answer without auth and disclose nothing but liveness.
 4. Playground only: create a throwaway company and confirm agents refuse
-   `shell.exec` and `web.fetch` (the Settings → run flow will show the
+   `shell.exec`, `tests.run` and `web.fetch` (the Settings → run flow will show the
    refusals in the turn log).

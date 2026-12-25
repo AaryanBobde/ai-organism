@@ -338,14 +338,16 @@ Runtime.run_turn(agent):
     for step in range(max_steps):       # default 4
         resp  = await gateway.complete(LLMRequest(system=sys_prompt, messages=...))
         prompt_tokens, output_tokens, duration_ms accumulated
-        calls = parse_tool_calls(resp.text)
-        if not calls:
+        reply = parse_reply(resp.text)  # .calls, .problems, .prose, .notes
+        if not reply.calls and not reply.problems:
             break                       # the model declined to act -> end turn
         for (name, args) in calls:
             if not allowed_by_role(name): record "permission denied"
             else: result = await tool.fn(ctx, args)
             tool_outputs.append(...)
+        # calls that could not be read are added as failed results
         # feed tool outputs back as a user message for the next round
+        # (up to tool_output_max_chars each, saying how much was left out)
 
     if unread: bus.advance_cursor(agent_id, max(m.id for m in unread))
     episodic.log("thought", prose, ...) for the turn's prose
@@ -457,10 +459,12 @@ So agents only see new messages each turn. The `message.inbox` tool also reads v
 - States: `open | in_progress | done | abandoned` (terminal: `done`, `abandoned`).
 - `create(parent_id=...)` bumps an `open` parent to `in_progress` and validates the parent exists.
 - `assign(task, owner)` flips `open → in_progress` if needed.
-- `close(task, status)` walks up the parent chain. Each parent whose children are all terminal closes too: `done` if **any** child was `done`, else `abandoned`.
+- `close(task, status, rollup=True)` walks up the parent chain. Each parent whose children are all terminal closes too: `done` if **any** child was `done`, else `abandoned`.
+- When an *agent* closes the last subtask, the parent does not close by itself: its owner is woken to check the whole and close it, so the parent's own checks run. Only a parent without an active owner rolls up.
+- `reopen(task, reason)` puts a closed task, and parents it closed, back in progress.
 - `tree(root_id)` renders an indented ASCII tree.
 
-Tools: `task.create`, `task.assign`, `task.close`, `task.list`, `task.tree`.
+Tools: `task.create`, `task.assign`, `task.close`, `task.show`, `task.reopen`, `task.list`, `task.tree`.
 
 Outcomes KPI is a deterministic function of which tasks each agent owned and closed in a period — see §14.
 
@@ -630,13 +634,19 @@ resolve_in_workspace(workspace: Path, rel: str) -> Path
 `Paths.workspace_dir(agent_id)` returns the **resolved** (canonicalized) `data/agents/<id>/workspace/`, creating it if needed.
 
 Tools that use it:
-- Built-in: `fs.read`, `fs.write`, `fs.list`, `shell.exec`.
+- Built-in: `fs.read`, `fs.write`, `fs.append`, `fs.edit`, `fs.list`, `shell.exec`.
 - Pack tools: every `repo.*`, `pr.*`, `lint.*`, `tests.*`, `lit.*`, `cite.*`, `report.*`, `sop.*`, `schedule.*`, `comms.*` (via `ai_organism.packs._common.pack_path`).
 
 `shell.exec` specifics:
 - `cwd` forced to the workspace.
 - `env` whitelisted to `{PATH, HOME, TEMP, TMP, AI_ORGANISM_WORKSPACE}` — parent secrets don't leak.
 - Default timeout 15 s; hard cap 120 s.
+- Programs in `shell_auto_approve` run at once; others wait for the Founder
+  (`ai_organism/agent/shell_policy.py`). `python` and `pytest` always mean the
+  interpreter running the company.
+- Runs that exit cleanly are noted in `data/agents/<id>/runs.jsonl`, outside the
+  workspace. `task.close` needs one that is newer than the delivered code
+  (`ai_organism/tasks/proof.py`).
 - stdout/stderr each truncated at 1 MB.
 
 ---
@@ -671,7 +681,7 @@ Built-in packs:
 
 **All pack tools inherit the workspace sandbox** via `ai_organism.packs._common.pack_path`. A test in `tests/test_packs.py` verifies this with a `lint.check path="../../etc/hosts"` rejection.
 
-Pack tools are deliberately **offline-safe stubs** so the test suite stays deterministic. The interfaces match real workflows (PR drafting, BibTeX, SOPs, …); production deployments swap in real implementations behind the same tool names.
+`tests.run` and `lit.search` do the real thing. The rest write plain files into the workspace (`repo.commit` and `pr.draft` only take notes until a habitat repository is connected).
 
 CLI: `ai-organism pack list | show <name> | install <name> [--force]`.
 
@@ -679,7 +689,18 @@ CLI: `ai-organism pack list | show <name> | install <name> [--force]`.
 
 ## 21. Built-in tool reference
 
-Tool DSL: `<tool_call>name.path arg="value" other="value"</tool_call>`. Multiple per turn allowed; executed in order. Parser uses `shlex.split(posix=True)`.
+Tool-call format (`ai_organism/agent/tools.py`). Several calls per reply are allowed and run in order; values are literal, so code needs no escaping:
+
+```
+<tool_call name="fs.write">
+<arg name="path">hello.py</arg>
+<arg name="text">
+print("hello")
+</arg>
+</tool_call>
+```
+
+`<tool_call>name.path arg="value"</tool_call>` and a JSON body are also understood. A call that cannot be read exactly is returned to the agent as a failed result; it is never guessed at or dropped.
 
 Tools take `(ctx: ToolContext, args: dict[str, str]) -> ToolResult(ok, output)`.
 
@@ -705,21 +726,25 @@ Tools take `(ctx: ToolContext, args: dict[str, str]) -> ToolResult(ok, output)`.
 | `founder.escalate`      | `body`                                                     | Send `kind='escalation'` to Founder. |
 | `task.create`           | `title`, `description?`, `parent?`, `owner=self?`, `priority=5` | Create task; bump open parent to in_progress. |
 | `task.assign`           | `id`, `to`                                                 | Reassign owner. |
-| `task.close`            | `id`, `status=done|abandoned`                              | Close + roll up parents. |
+| `task.close`            | `id`, `status=done|abandoned`, `evidence?`, `artifacts?`   | Close, freeze the listed files as deliverables, tell whoever created the task. Refused when the code was not run since its last change, or files were left out (`artifacts=none` to insist). When the last subtask closes, the parent's owner is woken to finish the parent. |
+| `task.show`             | `id`, `file?`, `start?`, `lines?`                          | The request, evidence and delivered files, small ones in full; or one file. |
+| `task.reopen`           | `id`, `reason`                                             | Send finished work back (creator or a manager above the owner; 3 times at most). |
 | `task.list`             | `owner=self|<id>?`, `parent?`, `status?`, `n=20`           | List tasks. |
 | `task.tree`             | `id`                                                       | Render an indented tree. |
 | `review.manager`        | `to`, `period`, `score`, `rubric?`, `notes?`               | Manager → direct report. Idempotent. |
 | `review.peer`           | `to`, `period`, `score`, `rubric?`, `notes?`               | Blinded peer review (siblings only). |
-| `fs.read`               | `path`                                                     | utf-8 read, 1 MB cap, sandbox. |
+| `fs.read`               | `path`, `start?`, `lines?`                                 | utf-8 read, 1 MB cap, sandbox. Long files come in pages. |
 | `fs.write`              | `path`, `text`                                             | Creates parents, sandbox. |
+| `fs.append`             | `path`, `text`                                             | Add to the end, for files longer than one reply. |
+| `fs.edit`               | `path`, `old`, `new`                                       | Replace one exact passage; refused unless it matches once. |
 | `fs.list`               | `path?`                                                    | Directory listing in workspace. |
-| `shell.exec`            | `cmd`, `timeout=15`                                        | Run shell with `cwd=workspace`, whitelisted env. |
+| `shell.exec`            | `cmd`, `timeout=15`                                        | Run one program with `cwd=workspace`, whitelisted env. |
 | `repo.snapshot` (sw)    | `path?`                                                    | Recursive file listing. |
 | `repo.commit` (sw)      | `msg`, `files=a.py,b.py`                                   | Append to `.ai_organism/commits.jsonl`. |
 | `pr.draft` (sw)         | `title`, `body`                                            | Numbered `prs/NNNN.md` + `prs/_index.json`. |
 | `lint.check` (sw)       | `path`                                                     | Long-line + TODO/FIXME flagger. |
-| `tests.run` (sw)        | `path?`                                                    | Discover `test_*.py`, log to `.ai_organism/test_runs.jsonl`. |
-| `lit.search` (research) | `query`                                                    | Deterministic offline-generated bibliography (hash-seeded). |
+| `tests.run` (sw)        | `path?`                                                    | Run the tests with pytest (or unittest). Fails when there are none. |
+| `lit.search` (research) | `query`                                                    | Published works from Crossref, with DOI links. |
 | `cite.add` (research)   | `key`, `title`, `authors=A;B`, `year`, `venue?`           | Append BibTeX with duplicate guard. |
 | `report.outline` (res.) | `title`, `sections=A;B;C`, `path=report.md?`               | Markdown skeleton. |
 | `sop.create` (ops)      | `id`, `title`, `steps=a;b;c`                               | Numbered steps to `sops/<id>.md`; refuses overwrite. |

@@ -18,11 +18,15 @@ from dataclasses import dataclass, field
 class Provider:
     id: str                      # stable backend key (stored in settings)
     label: str                   # human label for the UI
-    kind: str                    # "openai" | "anthropic" | "ollama"
+    kind: str                    # "openai" | "anthropic" | "ollama" | "cli"
     default_model: str = ""
     base_url: str = ""           # OpenAI-compatible base (for kind == "openai")
     key_env: str = ""            # env var consulted when no UI key is set
     requires_key: bool = True
+    # Env vars for the model and address, first match wins. Used when nothing is
+    # saved in Settings.
+    model_env: tuple[str, ...] = ()
+    base_url_env: tuple[str, ...] = ()
     docs_url: str = ""           # where to get an API key
     notes: str = ""
     suggested_models: list[str] = field(default_factory=list)
@@ -37,7 +41,8 @@ PROVIDERS: dict[str, Provider] = {
         key_env="ANTHROPIC_API_KEY",
         docs_url="https://console.anthropic.com/settings/keys",
         suggested_models=[
-            "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5-20251001",
+            "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5",
+            "claude-opus-4-8",
         ],
     ),
     "openai": Provider(
@@ -45,8 +50,28 @@ PROVIDERS: dict[str, Provider] = {
         default_model="gpt-4o-mini",
         base_url="https://api.openai.com/v1",
         key_env="OPENAI_API_KEY",
+        model_env=("OPENAI_MODEL",), base_url_env=("OPENAI_BASE_URL",),
         docs_url="https://platform.openai.com/api-keys",
         suggested_models=["gpt-4o", "gpt-4o-mini", "o3-mini"],
+    ),
+    # The next two use an account instead of a key; see cli_backend.py.
+    "claude-cli": Provider(
+        id="claude-cli", label="Claude account (runs the claude command)", kind="cli",
+        default_model="sonnet", requires_key=False,
+        model_env=("AI_ORGANISM_CLAUDE_MODEL",),
+        docs_url="https://code.claude.com/docs",
+        notes="No key. Install Claude Code, run `claude` once in a terminal and sign in "
+              "there. For your own use on this computer; counts against your plan.",
+        suggested_models=["sonnet", "opus", "haiku"],
+    ),
+    "codex-cli": Provider(
+        id="codex-cli", label="ChatGPT account (runs the codex command)", kind="cli",
+        requires_key=False,
+        model_env=("AI_ORGANISM_CODEX_MODEL",),
+        docs_url="https://learn.chatgpt.com/docs/auth",
+        notes="No key. Install Codex (`npm i -g @openai/codex`), run `codex login` and "
+              "choose ChatGPT. Leave the model empty for your plan's default. For your "
+              "own use on this computer; counts against your plan.",
     ),
     "gemini": Provider(
         id="gemini", label="Google Gemini", kind="openai",
@@ -103,6 +128,8 @@ PROVIDERS: dict[str, Provider] = {
         default_model="llama3.2",
         base_url="http://127.0.0.1:11434/v1",
         key_env="AI_ORGANISM_LOCAL_API_KEY",
+        model_env=("AI_ORGANISM_LOCAL_MODEL", "LOCAL_MODEL"),
+        base_url_env=("AI_ORGANISM_LOCAL_BASE_URL", "LOCAL_BASE_URL"),
         requires_key=False,
         notes="LM Studio, vLLM, llama.cpp, Ollama's /v1 shim, etc. No key needed.",
         suggested_models=["llama3.2", "qwen2.5", "mistral"],
@@ -111,6 +138,8 @@ PROVIDERS: dict[str, Provider] = {
         id="ollama", label="Ollama (native)", kind="ollama",
         default_model="llama3.2",
         base_url="http://127.0.0.1:11434",
+        model_env=("AI_ORGANISM_OLLAMA_MODEL", "OLLAMA_MODEL"),
+        base_url_env=("AI_ORGANISM_OLLAMA_BASE_URL", "OLLAMA_HOST"),
         requires_key=False,
         docs_url="https://ollama.com/download",
         notes="Native /api/chat endpoint. Run `ollama serve`.",

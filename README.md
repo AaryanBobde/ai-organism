@@ -52,6 +52,18 @@ credit card), Anthropic, OpenAI, DeepSeek, Kimi, GLM, Qwen, or any local
 OpenAI-compatible server (LM Studio, vLLM, llama.cpp, Ollama). Keys go in your
 OS keyring, never in config files.
 
+**No API key, but a Claude or ChatGPT plan?** Sign in to the vendor's own
+command-line tool once, then pick it in Settings or with one variable:
+
+```bash
+claude                                   # sign in, then exit
+export AI_ORGANISM_BACKEND=claude-cli    # or: codex login, and codex-cli
+```
+
+The app runs that tool for you and never sees your login. This is for your own
+use on your own computer; see
+[Getting started](GETTING_STARTED.md#use-your-claude-or-chatgpt-account).
+
 Then give it something to do — from the dashboard's chat, or the terminal:
 
 ```bash
@@ -59,6 +71,24 @@ ai-organism directive "Plan a Chrome extension that summarizes PDFs."
 ai-organism run --turns 12
 ai-organism vitals
 ```
+
+## How work gets done
+
+1. The CEO reads your request and gives it to the person who can do it. The
+   whole company sees your original words, not a retelling.
+2. An engineer writes the files, runs them, fixes what breaks, and hands them
+   over. **Code that was not run since its last change cannot be handed over.**
+3. Whoever asked opens the actual files, and accepts them or sends them back
+   with a reason.
+4. The CEO tells you what was made and what was not tested. Files are in
+   `data/deliverables/`.
+
+An agent that is stuck says so once and waits, instead of spending your tokens.
+
+> **Agents run code on your computer.** Python, pytest and Node run without
+> asking so that agents can test their work; everything else waits for your
+> approval. This is not a sandbox. Use a container or a separate user account if
+> that matters to you, or set `shell_auto_approve: []` to approve every command.
 
 ## What makes it an organism
 
@@ -75,7 +105,7 @@ ai-organism vitals
   (`ai-organism population`)
 - **🍖 An economy.** Turns burn energy, task bounties move it, and only your
   directives mint new money. Agents deep in debt starve — into the firing
-  queue. (`ai-organism economy`)
+  queue. Off by default. (`ai-organism economy`)
 - **💤 Sleep and dreams.** Idle agents consolidate episodic memory into
   durable lessons they carry into every future turn. (`ai-organism sleep`)
 - **🧠 Brains match rank.** Model tiers give the CEO a frontier model and the

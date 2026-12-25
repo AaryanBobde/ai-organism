@@ -269,7 +269,8 @@ def test_verify_cmd_gates_close_then_scores(workspace: Paths) -> None:
 
     # 2) Do the work → verifier passes → closed + auto eval_score.
     (workspace.workspace_dir(bab) / "out.txt").write_text("done", encoding="utf-8")
-    res = asyncio.run(close.fn(_close_ctx(workspace, bab), {"id": task.id}))
+    res = asyncio.run(close.fn(_close_ctx(workspace, bab),
+                               {"id": task.id, "artifacts": "out.txt"}))
     assert res.ok, res.output
     rec = tr.get(task.id)
     assert rec.status == "done"

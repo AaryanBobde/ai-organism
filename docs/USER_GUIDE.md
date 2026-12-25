@@ -50,6 +50,8 @@ AI Organism picks a backend from the dashboard's saved Settings, then `$env:AI_O
 | `local`   | **Any OpenAI-compatible local server** (Ollama `/v1`, LM Studio, llama.cpp, vLLM, LocalAI, text-generation-webui, KoboldCpp, …). No API key required. | optional: `AI_ORGANISM_LOCAL_BASE_URL`, `AI_ORGANISM_LOCAL_MODEL`, `AI_ORGANISM_LOCAL_API_KEY`, `AI_ORGANISM_LOCAL_TIMEOUT` |
 | `ollama`  | Native Ollama `/api/chat` endpoint (slightly nicer errors, `keep_alive`).   | optional: `AI_ORGANISM_OLLAMA_BASE_URL` (or `OLLAMA_HOST`), `AI_ORGANISM_OLLAMA_MODEL`, `AI_ORGANISM_OLLAMA_KEEP_ALIVE` |
 | `openai`  | Real OpenAI / Azure / OpenRouter / any hosted OpenAI-compatible API.         | `OPENAI_API_KEY`; optional `OPENAI_BASE_URL`, `OPENAI_MODEL` |
+| `claude-cli` | Your Claude plan, through the `claude` command you signed in to. See [Getting started](../GETTING_STARTED.md#use-your-claude-or-chatgpt-account). | optional: `AI_ORGANISM_CLAUDE_MODEL` |
+| `codex-cli`  | Your ChatGPT plan, through the `codex` command you signed in to.          | optional: `AI_ORGANISM_CODEX_MODEL` |
 | `copilot` | GitHub Copilot LLM endpoint.                                                 | per `ai_organism/llm/copilot_backend.py` |
 
 ### Example — OpenAI (hosted)
@@ -471,7 +473,7 @@ Everything an agent sees outside its memory comes from SQLite. Everything an age
 
 ## 14. The tools an agent can call
 
-Agents emit `<tool_call>name.path arg="value"</tool_call>` blocks. Built-ins:
+Agents write `<tool_call name="…">` blocks with one `<arg>` per argument (see the [architecture guide](GUIDE.md#21-built-in-tool-reference)). Built-ins:
 
 | Group       | Tools |
 |-------------|-------|

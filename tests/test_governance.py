@@ -187,8 +187,9 @@ def test_ground_truth_gate_blocks_unsafe_config(workspace: Paths) -> None:
     """Scheduler refuses to start when self-grading is on AND no founder eval."""
     # Force unsafe config: explicitly disable self-grading + zero founder eval
     yaml_text = (workspace.company_yaml).read_text(encoding="utf-8")
-    yaml_text = yaml_text.replace("allow_self_grading: true",
-                                  "allow_self_grading: false")
+    assert "allow_self_grading: false" in yaml_text  # the shipped default
+    yaml_text = yaml_text.replace("min_composite_components: 2",
+                                  "min_composite_components: 1")
     workspace.company_yaml.write_text(yaml_text, encoding="utf-8")
 
     from ai_organism.scheduler.worker import _check_ground_truth_gate, GroundTruthError

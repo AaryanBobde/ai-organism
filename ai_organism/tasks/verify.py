@@ -44,8 +44,10 @@ async def run_verify_cmd(
     workspace: Path,
     timeout: float = 60.0,
     allowed_commands: list[str] | None = None,
+    cwd: Path | None = None,
 ) -> VerifyResult:
-    """Run a creator-authored verifier command inside `workspace`."""
+    """Run a creator-authored verifier command inside `workspace` (or `cwd`,
+    a folder in it)."""
     try:
         argv = shlex.split(cmd, posix=True)
     except ValueError as e:
@@ -62,10 +64,12 @@ async def run_verify_cmd(
         )
 
     from ..agent.builtin_tools import _shell_env
+    from ..agent.shell_policy import resolve_program
+    argv = resolve_program(argv)
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv, cwd=str(workspace), env=_shell_env(workspace),
+            *argv, cwd=str(cwd or workspace), env=_shell_env(workspace),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

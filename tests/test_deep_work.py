@@ -98,10 +98,8 @@ def test_agent_without_tasks_keeps_small_turn(workspace: Paths) -> None:
     _run_one_turn(workspace, reg, roles, ada, gw)
 
     assert len(gw.requests) == 4  # default max_steps
-    # Regular turns get 2000 tokens (not the deep-work budget): thinking
-    # models spend reasoning tokens from this same cap, and 800 starved
-    # replies of their tool calls.
-    assert all(r.max_tokens == 2000 for r in gw.requests)
+    # Regular turns get turn_max_tokens, not the deep-work budget.
+    assert all(r.max_tokens == 4000 for r in gw.requests)
     assert "# Deep work" not in gw.requests[0].system
 
 
@@ -116,7 +114,7 @@ def test_deep_work_can_be_disabled(workspace: Paths) -> None:
     _run_one_turn(workspace, reg, roles, ada, gw)
 
     assert len(gw.requests) == 4
-    assert all(r.max_tokens == 2000 for r in gw.requests)  # regular-turn cap
+    assert all(r.max_tokens == 4000 for r in gw.requests)  # regular-turn cap
     assert "# Deep work" not in gw.requests[0].system
 
 

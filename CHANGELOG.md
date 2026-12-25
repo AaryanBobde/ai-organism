@@ -1,5 +1,89 @@
 # Changelog
 
+## 1.3.0 — Agents that finish the job
+
+A real model was asked for a small command-line tool with tests. On 1.2.0 it
+used 14 turns and delivered no files. The same model on this version delivered
+working, tested files in 3 turns. Each change below comes from watching such runs.
+
+**Work no longer gets lost or damaged**
+
+* **Code arrived broken.** The tool-call reader stripped unescaped quotes, so
+  `if __name__ == "__main__"` was saved as `== __main__` and reported as written.
+  Calls now use `<arg>` blocks with literal values. The old one-line form still
+  works when it can be read exactly, and is refused when it cannot.
+* **Calls vanished.** Calls cut off by the length limit or placed in a code
+  fence were dropped without a word. The agent is now told.
+* **Agents saw 500 characters of any result.** Now 12,000
+  (`tool_output_max_chars`), with a note when something is left out. `fs.read`
+  pages through long files; `fs.edit` and `fs.append` are new.
+* **Replies were cut at 2,000 tokens.** Now 8,000 with a task, 4,000 without.
+
+**"Done" means something**
+
+* Delivered code must have been run since its last change (`run_before_done`).
+* `tests.run` runs the tests. It used to count test files and answer "ok".
+* `lit.search` returns real works from Crossref. It used to invent references.
+* Closing a task tells whoever asked for it. `task.show` opens the delivered
+  files and `task.reopen` sends them back.
+* A task with subtasks is finished by its owner. It used to close itself with the
+  last subtask, without its own checks, and any agent could add that subtask.
+* New companies require evidence, and judge nobody on one signal or on fewer
+  than three finished tasks.
+
+**The company works like one**
+
+* Every role has a brief that says what it does and does not do
+  (`agent/briefs.py`, or `brief:` in the role yaml). The prompt used to give a
+  title and a threat of being fired.
+* Managers see who can write files and run code, and give work to that person
+  directly. Everyone sees the Founder's own words.
+* Agents follow their managers. The prompt used to tell them not to.
+* Tools that cannot work in the current setup are not offered.
+* A stuck agent is set aside after `stall_turns` turns and whoever asked is told.
+  It used to be scheduled until the token budget was gone. Waiting for an
+  approval or for subtasks no longer costs turns either, and two agents can no
+  longer keep each other busy with messages.
+* `ai-organism run` prints what agents told you.
+
+**Running code**
+
+* Python, pytest and Node run without asking (`shell_auto_approve`), so agents
+  can test their work. Everything else waits for approval. That now includes the
+  `verify_cmd` an agent writes, which used to run `make`, `npm`, `go` and `cargo`
+  unattended. Read the note in SECURITY.md.
+* A partner company's message is no longer presented as the Founder's.
+
+**Security: if you host a playground, upgrade**
+
+* Visitors could run code on the host, although code is switched off for them:
+  through `verify_cmd`, and through git settings written into the workspace.
+* The host's `GITHUB_TOKEN` and model API keys could be sent to an address the
+  visitor chose, and files could be published into folders on the host.
+* The switch is now checked in one place (`config.may_run_code`), does not depend
+  on a file that the dashboard rewrites, and is off whenever there is doubt.
+
+**Models**
+
+* Use a Claude or ChatGPT plan through the `claude` and `codex` commands
+  (`claude-cli`, `codex-cli`).
+* The Anthropic provider failed on its own default model, which rejects a custom
+  `temperature`. OpenAI's reasoning models had a similar problem.
+* `AI_ORGANISM_LOCAL_BASE_URL`, `AI_ORGANISM_LOCAL_MODEL`, `OPENAI_MODEL`,
+  `OPENAI_BASE_URL` and the Ollama variables were documented but ignored by `run`.
+  They apply when no provider is saved in Settings.
+
+**Upgrading an existing company**
+
+* Your `company.yaml` and role files are not changed. New settings use their
+  defaults: agents may run Python, pytest and Node without asking, and must run
+  code before delivering it.
+* `organism_enabled`, `evidence_required` and the judging rules above are only
+  set for new companies. Copy them from a fresh `ai-organism init` if you want them.
+* To let existing engineers use `tests.run`, add `"tests.*"` to their role files.
+* If agents verify work with `npm test`, `make` or similar, add those programs to
+  `shell_auto_approve`. The Founder's own `verify_cmd` is not affected.
+
 ## Unreleased — First-run reliability: the newcomer path actually works
 
 Driven by a real end-to-end run with a live free-tier Gemini key and a real

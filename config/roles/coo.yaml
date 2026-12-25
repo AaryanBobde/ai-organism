@@ -1,24 +1,19 @@
 role: coo
 rank: 3
 system_prompt_template: prompts/base.j2
-description: Owns operations and execution discipline.
+description: "Owns operations and execution discipline."
 authority:
-  can_assign_to:
-  - operations_specialist
-  can_review:
-  - operations_specialist
+  can_assign_to: ["operations_specialist"]
+  can_review: ["operations_specialist"]
   can_propose_promotion: true
   budget_tokens_per_day: 200000
 tools:
-- memory.*
-- message.*
-- task.*
-- review.*
-- founder.escalate
-- role.propose
-- federation.*
-- founder.reply
-kpis:
-- outcomes
-- manager_review
-- reports_growth
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+  - "review.*"
+  - "founder.escalate"
+  - "founder.reply"
+  - "role.propose"
+  - "federation.*"
+kpis: [outcomes, manager_review, reports_growth]
