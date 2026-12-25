@@ -1,6 +1,8 @@
 """Config schemas. The Founder's `company.yaml` and per-role YAMLs deserialize here."""
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,9 @@ class RoleTemplate(BaseModel):
     tools: list[str] = Field(default_factory=list)
     kpis: list[str] = Field(default_factory=list)
     description: str = ""
+    # What this role produces, what it leaves to others, and when it is done.
+    # Goes into the agent's prompt. "" = the shipped brief (agent/briefs.py).
+    brief: str = ""
     # Pin this role to a named model tier (see CompanyConfig.model_tiers),
     # overriding the rank-band assignment. "" = use the rank band.
     model_tier: str = ""
@@ -385,7 +390,17 @@ class CompanyConfig(BaseModel):
     # scales with work actually done.
     deep_work_enabled: bool = True
     deep_work_max_steps: int = 16
-    deep_work_max_tokens: int = 2000
+    # Room for one reply. 2000 tokens cut ordinary source files in half.
+    deep_work_max_tokens: int = 8000
+    # Same, for turns without a task of their own.
+    turn_max_tokens: int = 4000
+    # How much of one tool result the agent sees. Longer results keep their
+    # beginning and end and say how much was left out.
+    tool_output_max_chars: int = 12_000
+    # An agent that owns open tasks but gets nothing done for this many turns in
+    # a row is set aside until something changes (mail, a new or updated task),
+    # and its manager is told. 0 = keep scheduling it.
+    stall_turns: int = 2
 
     # ---- Deliverables (task artifacts) ----
     # Closing a task 'done' with `artifacts=<paths>` freezes those workspace
@@ -400,7 +415,20 @@ class CompanyConfig(BaseModel):
     # on any deployment where the "Founder" is not the machine's operator —
     # e.g. a public playground, where each visitor founds (and approves for)
     # their own company but must not run code on the host.
+    #
+    # This also covers everything else that starts a program on this machine for
+    # the company: task verification, tests.run, and signing in through a local
+    # command-line tool (the claude-cli and codex-cli providers).
     shell_tools_enabled: bool = True
+    # Programs agents may start without asking each time (bare names only;
+    # `python -m pip` still asks). Not a sandbox: see agent/shell_policy.py.
+    # Set to [] to approve every command yourself.
+    shell_auto_approve: list[str] = Field(
+        default_factory=lambda: ["python", "python3", "pytest", "node"]
+    )
+    # Closing a task that delivers code requires a successful run of that code
+    # (or its tests) after its last change.
+    run_before_done: bool = True
 
     # ---- Web research tools ----
     # Read-only public-web access for agents (`web.search`, `web.fetch`),
@@ -497,6 +525,43 @@ class CompanyConfig(BaseModel):
         if not path.exists():
             return cls()
         return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+
+
+# Written into every company the playground hosts for a visitor.
+HOSTED_MARKER = "playground.json"
+
+
+def is_hosted(root: Path) -> bool:
+    """Is this company a playground visitor's, on someone else's machine? Then it
+    may not use anything of the host's: programs, folders, or keys from the
+    environment."""
+    return (root / HOSTED_MARKER).exists()
+
+
+def may_run_code(root: Path, cfg: "CompanyConfig | None" = None) -> bool:
+    """May agents of the company in ``root`` start programs on this machine?
+
+    The one place that decides it: for shell.exec, tests.run, verify_cmd and the
+    account-based model providers. Closed on doubt. A hosted company never may,
+    whatever its config says: the dashboard rewrites that file, and a reader
+    that caught it half-written used to get the defaults, which allow it.
+    """
+    if is_hosted(root):
+        return False
+    if cfg is None:
+        try:
+            cfg = CompanyConfig.load(root / "config" / "company.yaml")
+        except Exception:  # noqa: BLE001 - unreadable config
+            return False
+    return bool(cfg.shell_tools_enabled)
+
+
+def write_company_yaml(path: Path, data: dict[str, Any]) -> None:
+    """Replace the file in one step, so no reader ever sees half of it."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                   encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def load_role_templates(roles_dir: Path) -> dict[str, RoleTemplate]:

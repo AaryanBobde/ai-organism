@@ -193,7 +193,8 @@ def test_artifacts_satisfy_evidence_requirement(workspace: Paths) -> None:
     close = _tool("task.close")
     # Without evidence or artifacts, strict mode refuses...
     res = asyncio.run(close.fn(
-        _close_ctx(workspace, bab, evidence_required=True), {"id": task.id}))
+        _close_ctx(workspace, bab, evidence_required=True),
+        {"id": task.id, "artifacts": "none"}))
     assert not res.ok and "evidence_required" in res.output
     # ...but an attached artifact IS evidence.
     res = asyncio.run(close.fn(

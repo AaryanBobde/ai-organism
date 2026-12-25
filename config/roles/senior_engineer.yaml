@@ -1,26 +1,21 @@
 role: senior_engineer
 rank: 4
 system_prompt_template: prompts/base.j2
+description: "Builds and tests software end to end."
 authority:
-  can_assign_to:
-  - engineer
-  - intern
-  can_review:
-  - engineer
-  - intern
+  can_assign_to: ["engineer", "intern"]
+  can_review: ["engineer", "intern"]
   budget_tokens_per_day: 200000
 tools:
-- memory.*
-- message.*
-- task.*
-- review.*
-- fs.*
-- shell.exec
-- web.*
-- repo.*
-- pr.*
-- habitat.*
-kpis:
-- outcomes
-- peer_review
-- manager_review
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+  - "review.*"
+  - "fs.*"
+  - "tests.*"
+  - "shell.exec"
+  - "web.*"
+  - "repo.*"
+  - "pr.*"
+  - "habitat.*"
+kpis: [outcomes, peer_review, manager_review]

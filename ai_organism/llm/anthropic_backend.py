@@ -60,9 +60,10 @@ class AnthropicBackend:
         payload: dict = {
             "model": self.model,
             "max_tokens": req.max_tokens,
-            "temperature": req.temperature,
             "messages": messages,
         }
+        # No temperature: Claude Opus 4.7 and later answer a custom one with a
+        # 400 error, which made every call fail on this provider's own default.
         if req.system:
             payload["system"] = req.system
         if req.stop:
@@ -97,5 +98,6 @@ class AnthropicBackend:
             text=text,
             prompt_tokens=int(usage.get("input_tokens") or 0),
             output_tokens=int(usage.get("output_tokens") or 0),
+            truncated=data.get("stop_reason") == "max_tokens",
             raw=data,
         )

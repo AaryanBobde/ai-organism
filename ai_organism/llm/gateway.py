@@ -66,6 +66,8 @@ class LLMResponse:
     tool_calls: list[dict] = field(default_factory=list)
     # Tier that actually served the call ("" = the default backend).
     tier: str = ""
+    # The model stopped at its length limit, so the text is probably incomplete.
+    truncated: bool = False
 
 
 class LLMBackend(Protocol):
@@ -407,6 +409,9 @@ def build_backend_from_resolved(resolved) -> "LLMBackend":
         return custom(resolved)
     if p.kind == "none":
         return UnconfiguredBackend()
+    if p.kind == "cli":
+        from .cli_backend import build_cli_backend
+        return build_cli_backend(p.id, resolved.model)
     if p.kind == "anthropic":
         from .anthropic_backend import AnthropicBackend
         return AnthropicBackend(

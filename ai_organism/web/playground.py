@@ -53,11 +53,12 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from ..config import HOSTED_MARKER, write_company_yaml
 from ..storage.paths import Paths
 from .accounts import AccountError, AccountStore
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
-_META_FILE = "playground.json"
+_META_FILE = HOSTED_MARKER
 _COOKIE_CURRENT = "ai_org_tenant"
 _COOKIE_LIST = "ai_org_tenants"
 _COOKIE_SESSION = "ai_org_session"
@@ -315,11 +316,10 @@ class Playground:
         # The visitor is their own Founder, so the HITL approval gate is no
         # boundary here — without this, a tenant could approve their agents'
         # shell commands and run code on the host (and read other tenants'
-        # data). Never re-enable on a shared deployment.
+        # data). Never re-enable on a shared deployment. The marker file written
+        # below switches code off as well (config.may_run_code).
         data["shell_tools_enabled"] = False
-        company_yaml.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-            encoding="utf-8")
+        write_company_yaml(company_yaml, data)
 
     # ---- the showcase tour -----------------------------------------------
 
@@ -348,9 +348,7 @@ class Playground:
         import yaml
         data = yaml.safe_load(p.company_yaml.read_text(encoding="utf-8")) or {}
         data["tokens_per_day_global"] = 150_000
-        p.company_yaml.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-            encoding="utf-8")
+        write_company_yaml(p.company_yaml, data)
         # The tour must never bounce a spectator into the setup guide.
         ControlState(p.db_path).set("onboarding", "done")
         (p.root / _META_FILE).write_text(json.dumps({

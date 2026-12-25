@@ -15,15 +15,25 @@ review_period_turns: 50
 default_backend: ""
 data_dir: "data"
 
-# Business-grade defaults — see SECURITY.md for the trust model.
-# `allow_self_grading: true` is the *bootstrap* setting; for production
-# turn it off and either set composite_weights.founder_eval >= 0.20 or
-# raise min_composite_components >= 2 with non-zero outcomes weight.
-allow_self_grading: true
+# --- What agents may do on this machine (see SECURITY.md) ---
+# Agents run these programs in their workspace without asking, so that they can
+# test what they build. Anything else waits for your approval. Set to [] to
+# approve every command, or shell_tools_enabled: false to allow none.
+shell_tools_enabled: true
+shell_auto_approve: [python, python3, pytest, node]
 hitl_enabled: true
-evidence_required: false
 jobs_enabled: true
 federation_hmac_required: false
+
+# --- How agents are judged ---
+# Finished work needs evidence, and nobody is promoted or fired on one signal
+# or on fewer than three finished tasks.
+evidence_required: true
+allow_self_grading: false
+min_composite_components: 2
+min_outcome_tasks: 3
+# Agents carry an evolving role doctrine; replacements are bred from the best.
+organism_enabled: true
 """
 
 # Every role gets memory.* + message.* + task.*. Higher ranks also get founder.escalate.
@@ -140,6 +150,7 @@ kpis: [outcomes, manager_review, reports_growth]
 role: engineering_manager
 rank: 3
 system_prompt_template: prompts/base.j2
+description: "Turns engineering goals into tasks and reviews what comes back."
 authority:
   can_assign_to: ["senior_engineer", "engineer", "intern"]
   can_review: ["senior_engineer", "engineer", "intern"]
@@ -160,6 +171,7 @@ kpis: [outcomes, reports_growth]
 role: research_lead
 rank: 4
 system_prompt_template: prompts/base.j2
+description: "Owns research questions and whether answers are supported."
 authority:
   can_assign_to: ["researcher"]
   can_review: ["researcher"]
@@ -178,6 +190,7 @@ kpis: [outcomes, reports_growth, peer_review]
 role: researcher
 rank: 5
 system_prompt_template: prompts/base.j2
+description: "Answers questions with sources."
 authority:
   budget_tokens_per_day: 150000
 tools:
@@ -192,6 +205,7 @@ kpis: [outcomes, peer_review, manager_review]
 role: senior_engineer
 rank: 4
 system_prompt_template: prompts/base.j2
+description: "Builds and tests software end to end."
 authority:
   can_assign_to: ["engineer", "intern"]
   can_review: ["engineer", "intern"]
@@ -202,6 +216,7 @@ tools:
   - "task.*"
   - "review.*"
   - "fs.*"
+  - "tests.*"
   - "shell.exec"
   - "web.*"
   - "repo.*"
@@ -213,6 +228,7 @@ kpis: [outcomes, peer_review, manager_review]
 role: engineer
 rank: 5
 system_prompt_template: prompts/base.j2
+description: "Builds and tests software."
 authority:
   can_assign_to: ["intern"]
   can_review: ["intern"]
@@ -223,6 +239,7 @@ tools:
   - "task.*"
   - "review.*"
   - "fs.*"
+  - "tests.*"
   - "shell.exec"
   - "web.*"
   - "repo.*"
@@ -234,6 +251,7 @@ kpis: [outcomes, peer_review, manager_review]
 role: operations_specialist
 rank: 5
 system_prompt_template: prompts/base.j2
+description: "Writes procedures and keeps recurring work on schedule."
 authority:
   budget_tokens_per_day: 150000
 tools:
@@ -247,6 +265,7 @@ kpis: [outcomes, manager_review]
 role: marketer
 rank: 5
 system_prompt_template: prompts/base.j2
+description: "Writes copy for a specific reader."
 authority:
   budget_tokens_per_day: 150000
 tools:
@@ -261,6 +280,7 @@ kpis: [outcomes, manager_review]
 role: intern
 rank: 6
 system_prompt_template: prompts/base.j2
+description: "Takes small, well-defined pieces of work."
 authority:
   budget_tokens_per_day: 80000
 tools:
@@ -269,6 +289,7 @@ tools:
   - "task.*"
   - "review.*"
   - "fs.*"
+  - "tests.*"
   - "web.*"
   - "repo.*"
   - "habitat.*"

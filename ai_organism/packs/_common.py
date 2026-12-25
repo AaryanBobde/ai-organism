@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..agent.sandbox import SandboxError, resolve_in_workspace
+from ..agent.sandbox import SandboxError, check_writable_name, resolve_in_workspace
 from ..agent.tools import ToolContext, ToolResult
 
 
@@ -28,6 +28,7 @@ def pack_path(ctx: ToolContext, rel: str) -> tuple[Path | None, ToolResult | Non
     if ws is None:
         return None, ToolResult(False, "no workspace available")
     try:
+        check_writable_name(rel)
         return resolve_in_workspace(ws, rel), None
     except SandboxError as e:
         return None, ToolResult(False, f"sandbox: {e}")

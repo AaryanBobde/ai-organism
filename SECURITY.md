@@ -24,20 +24,23 @@ the project as a powerful but trust-sensitive automation platform.
 |---------------------|------------------|--------------------------------------------|
 | Founder CLI         | trusted          | local execution only                       |
 | Founder messages    | trusted          | `sender_id=None` is the trusted identity   |
-| Agent-to-agent bus  | **untrusted**    | runtime wraps non-Founder bodies in `<untrusted>` markers; agents instructed not to obey directives inside those tags |
-| LLM output          | **untrusted**    | tool calls pass through ToolRegistry; `shell.exec`, `federation.send`, `role.propose`, and `memory.adopt` are **HITL-gated** by default |
+| Agent-to-agent bus  | **partly**       | agents take work from the Founder and the managers above them; messages from anyone else are information. Tool-call markup in every agent message is defanged. Web pages, issues and partner messages arrive inside `<untrusted>` |
+| LLM output          | **untrusted**    | tool calls pass through ToolRegistry; `federation.send`, `role.propose`, `memory.adopt` and `shell.exec` (except the programs in `shell_auto_approve`) are **HITL-gated** by default |
+| Agent-written code  | **untrusted, runs as you** | `python`, `pytest` and `node` run unattended in the agent's workspace folder, with a minimal environment. That is not isolation: see below |
 | Dashboard `/control`| **must be authed** | token in `data/.dashboard_token`; required when file is present |
 | Dashboard `/api/v1` | **must be authed** | same token gate; federation peer routes additionally require HMAC-signed bodies + nonce + per-peer rate limit |
-| Federation peers    | **untrusted**    | every directive is HMAC-SHA256 signed (`X-AI-ORGANISM-Signature` over `ts.nonce.body`), nonces are checked against `federation_seen`, and bodies are size-capped + token-bucket rate-limited |
+| Federation peers    | **untrusted**    | shown to agents as a partner's request inside `<untrusted>`, never as the Founder; every directive is HMAC-SHA256 signed (`X-AI-ORGANISM-Signature` over `ts.nonce.body`), nonces are checked against `federation_seen`, and bodies are size-capped + token-bucket rate-limited |
 | Tasks closed `done` | **must be evidenced** | sibling `task.evaluate` weights outcomes in KPI; `evidence_required=true` makes evidence mandatory |
 
 ### Hardening checklist for production
 
-1. **Disable self-grading.** Set `allow_self_grading: false` in `company.yaml`.
+1. **Disable self-grading.** Keep `allow_self_grading: false` in `company.yaml`
+   (the default for new companies).
    The scheduler refuses to start when self-grading is enabled without at
    least one founder eval *or* both `min_outcome_tasks` and
    `min_composite_components` set ≥2.
-2. **Require evidence.** Set `evidence_required: true` so agents must pass
+2. **Require evidence.** Keep `evidence_required: true` (the default for new
+   companies) so agents must pass
    `evidence=<uri>` to `task.close`. Founder may set
    `allow_no_evidence: true` per task as an explicit override.
 3. **HITL gate.** Keep `hitl_enabled: true` (default). The runtime will park
@@ -69,12 +72,25 @@ the project as a powerful but trust-sensitive automation platform.
 
 ### Known limitations
 
-- `shell.exec` is HITL-gated, but once approved it executes arbitrary
-  commands as the host user. Always run AI Organism inside a container or
-  dedicated account.
-- Prompt injection: the runtime tags non-Founder inbox content as
-  `<untrusted>`, but a sufficiently capable LLM may still be persuaded.
-  Combine with HITL approvals for high-impact tools.
+- **Agents run code as your user account.** Python, pytest and Node start
+  without approval, through `shell.exec`, `tests.run` and a task's `verify_cmd`.
+  A Python script can read and change anything you can, and can start other
+  programs, so the list is a convenience and not a boundary. Run AI Organism
+  inside a container or a dedicated account, or restrict it:
+  `shell_auto_approve: []` asks before every command an agent runs or sets as a
+  check; `shell_tools_enabled: false` switches agent-run programs off. Git still
+  runs for a connected habitat repository, with settings agents cannot change.
+- **Playground companies never run code**, whatever their config says, and get no
+  keys from the host's environment for addresses they choose. Before 1.3.0 there
+  were several ways around this. If you host a playground, upgrade.
+- A playground still lets visitors make the host contact addresses they choose
+  (a model server, a git repository, a webhook). Run it on a machine that cannot
+  reach anything private.
+- Prompt injection: outside content is marked `<untrusted>`, but a model may
+  still be persuaded by it, and a manager persuaded that way can pass the
+  instruction down. Combine with HITL approvals for high-impact tools.
+- The `claude-cli` and `codex-cli` providers run on the accounts signed in on
+  this machine. They are refused wherever `shell_tools_enabled` is false.
 - Single-tenant: the codebase assumes one Founder per AI Organism deployment.
 
 ## Supported versions

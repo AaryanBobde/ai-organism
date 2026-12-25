@@ -50,8 +50,10 @@ def test_finalize_records_genome_fitness(workspace: Paths) -> None:
     seed_genesis_genomes(workspace, roles)  # canonical gen-0 genome per role
     with connect(workspace.db_path) as c:
         for aid in ids.values():
-            c.execute("INSERT INTO kpis (agent_id,period,metric,value) VALUES (?,?,?,?)",
-                      (aid, "P0001", "outcomes", 0.7))
+            # Two signals: new companies do not judge anyone on just one.
+            for metric in ("outcomes", "reports_growth"):
+                c.execute("INSERT INTO kpis (agent_id,period,metric,value) VALUES (?,?,?,?)",
+                          (aid, "P0001", metric, 0.7))
     cfg = CompanyConfig.load(workspace.company_yaml)
     ReviewPeriod(paths=workspace, registry=reg, period="P0001",
                  composite_weights=cfg.composite_weights.model_dump(),

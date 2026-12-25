@@ -183,6 +183,10 @@ async def _task_publish(ctx: ToolContext, args: dict[str, str]) -> ToolResult:
     if isinstance(recs, str):
         return ToolResult(False, recs)
 
+    from ..config import is_hosted
+    if target["kind"] == "folder" and is_hosted(ctx.paths.root):
+        return ToolResult(False, "a hosted company cannot publish to folders on the "
+                                 "host; use a webhook or download the files")
     if target["kind"] == "folder":
         ok, msg = _publish_to_folder(store, recs, target, task_id)
     elif target["kind"] == "webhook":

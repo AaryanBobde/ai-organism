@@ -1539,7 +1539,8 @@ def build_app(paths: Paths) -> FastAPI:
     def settings_view(request: Request):
         from ..config import CompanyConfig
         from ..llm.providers import PROVIDERS
-        from ..llm.settings import load_llm_settings, resolve_backend
+        from ..llm.settings import (load_llm_settings, local_programs_allowed,
+                                    resolve_backend)
         cfg = CompanyConfig.load(paths.company_yaml)
         saved = load_llm_settings(paths.db_path)
         resolved = resolve_backend(paths.db_path, default_backend=cfg.default_backend)
@@ -1552,6 +1553,7 @@ def build_app(paths: Paths) -> FastAPI:
                 "key_env": p.key_env,
             }
             for p in PROVIDERS.values()
+            if p.kind != "cli" or local_programs_allowed(paths.db_path)
         ]
         tiers = [
             {
@@ -1717,9 +1719,8 @@ def build_app(paths: Paths) -> FastAPI:
         import yaml
         data = yaml.safe_load(paths.company_yaml.read_text(encoding="utf-8")) or {}
         mutate(data)
-        paths.company_yaml.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-            encoding="utf-8")
+        from ..config import write_company_yaml
+        write_company_yaml(paths.company_yaml, data)
 
     @app.post("/control/tiers")
     async def control_tiers(request: Request):

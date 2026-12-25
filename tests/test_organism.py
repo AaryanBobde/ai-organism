@@ -68,8 +68,11 @@ def test_schema_v10_tables_present(ws: Paths) -> None:
     assert expected <= names
 
 
-def test_organism_disabled_by_default(ws: Paths) -> None:
-    cfg = CompanyConfig.load(ws.company_yaml)
+def test_organism_is_on_for_new_companies_and_off_when_unset(ws: Paths) -> None:
+    """The README sells evolution, so `init` turns it on. A company.yaml from
+    before that does not mention it and must not change behavior."""
+    assert CompanyConfig.load(ws.company_yaml).organism_enabled is True
+    cfg = CompanyConfig()
     assert cfg.organism_enabled is False
     oc = organism_config_from_company(cfg)
     assert oc.enabled is False
@@ -479,6 +482,8 @@ def test_runtime_block_empty_when_disabled(ws: Paths) -> None:
 
     reg, roles = _seeded(ws)
     seed_genesis_genomes(ws, roles)
+    ws.company_yaml.write_text(ws.company_yaml.read_text(encoding="utf-8").replace(
+        "organism_enabled: true", "organism_enabled: false"), encoding="utf-8")
     bus = MessageBus(ws.db_path)
     tools = ToolRegistry()
     register_builtin_tools(tools)

@@ -26,6 +26,7 @@ def _new_id() -> str:
 
 OPEN_STATES = ("open", "in_progress")
 TERMINAL_STATES = ("done", "abandoned")
+_SENT_BACK = "[sent back] by"
 
 
 @dataclass
@@ -125,8 +126,9 @@ class TaskRegistry:
                 (owner_id, _now(), task_id),
             )
 
-    def close(self, task_id: str, *, status: str = "done") -> list[str]:
-        """Close a task and roll up. Returns the list of task ids that ended up closed (incl. parents)."""
+    def close(self, task_id: str, *, status: str = "done",
+              rollup: bool = True) -> list[str]:
+        """Close a task and (with ``rollup``) finished parents. Returns the list of task ids that ended up closed (incl. parents)."""
         if status not in TERMINAL_STATES:
             raise ValueError(f"close status must be one of {TERMINAL_STATES}")
         closed: list[str] = []
@@ -141,7 +143,7 @@ class TaskRegistry:
             closed.append(task_id)
 
             # Walk up: any parent whose children are all terminal closes too.
-            parent = row["parent_id"]
+            parent = row["parent_id"] if rollup else None
             while parent is not None:
                 kids = c.execute(
                     "SELECT status FROM tasks WHERE parent_id=?", (parent,)
@@ -165,6 +167,42 @@ class TaskRegistry:
                 closed.append(parent)
                 parent = prow["parent_id"]
         return closed
+
+    def reopen(self, task_id: str, *, reason: str, by: str, limit: int = 3) -> int:
+        """Put a closed task (and any parent it closed) back in progress.
+
+        The reason is added to the description, so the owner sees it next to the
+        request. Returns how many times the task has now been sent back.
+        """
+        with connect(self.db_path) as c:
+            row = c.execute(
+                "SELECT parent_id, status, description FROM tasks WHERE id=?",
+                (task_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"no task {task_id}")
+            if row["status"] not in TERMINAL_STATES:
+                raise ValueError(f"task {task_id} is not closed")
+            desc = row["description"] or ""
+            n = desc.count(_SENT_BACK) + 1
+            if n > limit:
+                raise ValueError(
+                    f"{task_id} was already sent back {limit} times. Give the work to "
+                    "someone else, change the request, or tell the Founder")
+            ts = _now()
+            c.execute(
+                "UPDATE tasks SET status='in_progress', description=?, eval_score=NULL, "
+                "evaluator_id=NULL, evidence_uri=NULL, updated_ts=? WHERE id=?",
+                (f"{desc}\n\n{_SENT_BACK} {by}: {reason}".strip(), ts, task_id))
+            parent = row["parent_id"]
+            while parent is not None:
+                prow = c.execute("SELECT parent_id, status FROM tasks WHERE id=?",
+                                 (parent,)).fetchone()
+                if prow is None or prow["status"] not in TERMINAL_STATES:
+                    break
+                c.execute("UPDATE tasks SET status='in_progress', updated_ts=? WHERE id=?",
+                          (ts, parent))
+                parent = prow["parent_id"]
+        return n
 
     def set_bounty(self, task_id: str, bounty: int) -> None:
         """Record the (escrowed) energy this task pays its owner on 'done'."""

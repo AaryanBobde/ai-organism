@@ -1,31 +1,22 @@
 role: ceo
 rank: 2
 system_prompt_template: prompts/base.j2
-description: Translates Founder directives into company-wide initiatives.
+description: "Translates Founder directives into company-wide initiatives."
 authority:
-  can_assign_to:
-  - cto
-  - coo
-  - cmo
-  can_review:
-  - cto
-  - coo
-  - cmo
+  can_assign_to: ["cto", "coo", "cmo"]
+  can_review: ["cto", "coo", "cmo"]
   can_propose_promotion: true
   can_hire: true
   can_fire: true
   budget_tokens_per_day: 300000
 tools:
-- memory.*
-- message.*
-- task.*
-- review.*
-- founder.escalate
-- role.propose
-- federation.*
-- founder.reply
-- habitat.*
-kpis:
-- outcomes
-- manager_review
-- reports_growth
+  - "memory.*"
+  - "message.*"
+  - "task.*"
+  - "review.*"
+  - "founder.escalate"
+  - "founder.reply"
+  - "role.propose"
+  - "federation.*"
+  - "habitat.*"
+kpis: [outcomes, manager_review, reports_growth]

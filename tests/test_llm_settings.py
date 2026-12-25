@@ -37,7 +37,7 @@ def test_registry_covers_requested_providers() -> None:
 
 def test_registry_entries_are_well_formed() -> None:
     for p in PROVIDERS.values():
-        assert p.kind in ("openai", "anthropic", "ollama", "mock")
+        assert p.kind in ("openai", "anthropic", "ollama", "cli", "mock")
         if p.kind == "openai":
             assert p.base_url.startswith("http")
         if p.requires_key:

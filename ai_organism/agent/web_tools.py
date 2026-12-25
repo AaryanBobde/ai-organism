@@ -101,9 +101,8 @@ async def check_url(
 
 def _defang(text: str) -> str:
     """Break tool-call DSL and untrusted-envelope markup inside web content."""
-    text = re.sub(r"<\s*(/?)\s*tool_call", r"[\1tool_call", text, flags=re.IGNORECASE)
-    text = re.sub(r"<\s*(/?)\s*untrusted", r"[\1untrusted", text, flags=re.IGNORECASE)
-    return text
+    from .tools import defang
+    return defang(text)
 
 
 def _envelope(source: str, text: str) -> str:

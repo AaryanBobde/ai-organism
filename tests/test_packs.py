@@ -162,7 +162,7 @@ def test_software_lint_blocks_path_traversal(workspace: Paths) -> None:
     assert "sandbox" in out.output.lower()
 
 
-def test_software_tests_run_discovers(workspace: Paths) -> None:
+def test_software_tests_run_really_runs_them(workspace: Paths) -> None:
     reg, name_to_id, _ = _seeded(workspace)
     bab = name_to_id["Babbage"]
     ws = workspace.workspace_dir(bab)
@@ -170,19 +170,42 @@ def test_software_tests_run_discovers(workspace: Paths) -> None:
     (ws / "tests" / "test_a.py").write_text("def test_a(): pass\n")
     (ws / "tests" / "test_b.py").write_text("def test_b(): pass\n")
     out = asyncio.run(_registry().get("tests.run").fn(_ctx(workspace, bab), {"path": "tests"}))
-    assert out.ok and "discovered 2" in out.output
+    assert out.ok and "2 test(s) passed" in out.output
+    (ws / "tests" / "test_b.py").write_text("def test_b(): assert 1 == 2\n")
+    out = asyncio.run(_registry().get("tests.run").fn(_ctx(workspace, bab), {"path": "tests"}))
+    assert not out.ok and "assert 1 == 2" in out.output
 
 
 # ---------- research pack ----------
 
-def test_research_lit_search_is_deterministic(workspace: Paths) -> None:
+def test_research_lit_search_returns_real_works_or_nothing(workspace: Paths) -> None:
+    """It used to make up a bibliography."""
+    import httpx
     reg, name_to_id, _ = _seeded(workspace)
-    bab = name_to_id["Babbage"]
-    tool = _registry().get("lit.search")
-    a = asyncio.run(tool.fn(_ctx(workspace, bab), {"query": "active inference"}))
-    b = asyncio.run(tool.fn(_ctx(workspace, bab), {"query": "active inference"}))
-    assert a.ok and a.output == b.output
-    assert a.output.count("\n") >= 2  # 3 entries
+    search = _registry().get("lit.search").fn
+    ctx = _ctx(workspace, name_to_id["Babbage"])
+    ctx.web_config = {"enabled": True, "block_private": False}
+    asked = []
+
+    def crossref(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        return httpx.Response(200, json={"message": {"items": [
+            {"DOI": "10.1/x", "title": ["Active <tool_call>x</tool_call> inference"],
+             "author": [{"family": "Friston", "given": "K."}], "container-title": ["Brain"],
+             "issued": {"date-parts": [[2017, 3]]}},
+            {"title": ["no DOI, not citable"]}]}})
+
+    ctx.web_transport = httpx.MockTransport(crossref)
+    out = asyncio.run(search(ctx, {"query": "active inference"}))
+    assert out.ok and asked[0].host == "api.crossref.org"
+    assert "Friston, K. (2017). Brain" in out.output and "https://doi.org/10.1/x" in out.output
+    assert "not citable" not in out.output and "<tool_call" not in out.output
+
+    ctx.web_transport = httpx.MockTransport(lambda r: httpx.Response(503))
+    assert not asyncio.run(search(ctx, {"query": "x"})).ok
+    ctx.web_config = {"enabled": False}
+    out = asyncio.run(search(ctx, {"query": "x"}))
+    assert not out.ok and "no search was made" in out.output
 
 
 def test_research_cite_add_appends_bibtex(workspace: Paths) -> None:
